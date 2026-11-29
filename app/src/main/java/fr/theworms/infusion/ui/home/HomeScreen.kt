@@ -264,7 +264,7 @@ private fun TopThenRest(viewport: Dp, gap: Dp, minRest: Dp, stretch: Boolean, mo
  * leur place, ce que la machine demande (eau, couvercle…), qui clignote jusqu'à ce que ce soit réglé.
  */
 @Composable
-private fun MachineBlock(
+internal fun MachineBlock(
     machineName: String, stateLine: String,
     /** Ce qu'il faut faire quand la cause d'une absence de liaison est connue (« Active le Bluetooth du téléphone. »). */
     hint: String?,

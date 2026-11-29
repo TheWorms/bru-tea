@@ -2,45 +2,34 @@
 
 *[Version française](README.md)*
 
-**Infusion** is an **unofficial** Android app to control the **BRU Maker One** tea machine over Bluetooth.
-It is not written, supported or endorsed by BRU; “BRU” and “Maker One” belong to their owners.
+**Infusion** is an **unofficial** Android app to control the **BRU Maker One** tea machine over Bluetooth: start a
+tea from your phone and follow it to the cup, schedule it for later, keep your own list of teas and send it to the
+machine. It is not written, supported or endorsed by BRU; “BRU” and “Maker One” belong to their owners.
+
+<p align="center"><img src="docs/captures/accueil.jpg" width="280" alt="Infusion's home screen: the machine connected, “Brew again”, the favourites"></p>
+
+The screenshot comes from the French version of the app; it also runs in English.
+
+**The full illustrated guide: [the wiki](https://github.com/TheWorms/bru-tea/wiki/English).**
 
 ## Download
 
 Android 13 or later, with Bluetooth LE.
 
-**[Latest version](https://github.com/TheWorms/bru-tea/releases/latest)**: install the
-`Infusion.<version>.apk` file (Android asks you to allow installing apps from your browser).
-The app then offers its own updates: the first one asks you to allow Infusion to install apps, then
-for Android's confirmation; later ones install without confirmation.
+**[Latest release](https://github.com/TheWorms/bru-tea/releases/latest)**: install the
+`Infusion.<version>.apk` file. After that, the app offers its own updates. Step by step: [Installing](https://github.com/TheWorms/bru-tea/wiki/Installing).
 
-## What it does
+## In short
 
-- Home: the machine (status, blinking machine requests, “Brew again”, manual mode) and your favourites.
-- Teas: your own list (photo, settings, notes), with suggestions and sheets taken from a public tea
-  database (repository [TheWorms/tea-db](https://github.com/TheWorms/tea-db), see `docs/base-thes.md`).
-- Brewing from the phone, followed on screen and in a notification, even with the app closed.
-- Timer: schedule a tea at a chosen time; the machine keeps it and starts on its own, even with the
-  phone away. The home screen shows the scheduled tea and lets you cancel it.
-- Machine: up to 10 teas synced to the machine (only on request), machine name, language
-  (French, English) and units, clock.
-- No machine firmware updates: those remain with the official app.
+- **Brew** from the phone: the machine comes alive on screen, the leaves dance while brewing, and a notification
+  follows the tea with the app closed. → [Brewing](https://github.com/TheWorms/bru-tea/wiki/Brewing)
+- **Schedule** a tea: the machine starts on its own at the chosen time, even with the phone away. → [Timer](https://github.com/TheWorms/bru-tea/wiki/Timer)
+- **My teas**: your own list, with sheets from a public database of several hundred teas. → [My teas](https://github.com/TheWorms/bru-tea/wiki/My-teas)
+- **The machine**: up to 10 teas sent to it, its language, units and clock. → [Machine tab](https://github.com/TheWorms/bru-tea/wiki/Machine-tab)
+- **Its requests** (water, lid, cup…) shown at once, with a beep and vibration. → [Machine requests](https://github.com/TheWorms/bru-tea/wiki/Machine-requests)
+- **No machine firmware updates**: those remain with the official app.
 
-The machine's Bluetooth protocol is implemented in `app/src/main/java/fr/theworms/infusion/ble/`.
-
-## Screenshots
-
-| Teas | Edit a tea | Brew |
-|:---:|:---:|:---:|
-| <img src="docs/captures/thes.jpg" width="240" alt="Tea list"> | <img src="docs/captures/modifier.jpg" width="240" alt="Editing a tea, database suggestions"> | <img src="docs/captures/infuser.jpg" width="240" alt="Manual brewing"> |
-
-| Machine | Settings |
-|:---:|:---:|
-| <img src="docs/captures/machine.jpg" width="240" alt="Teas synced to the machine"> | <img src="docs/captures/reglages.jpg" width="240" alt="Machine and app settings"> |
-
-| Brew or schedule | Timer |
-|:---:|:---:|
-| <img src="docs/captures/minuteur-infuser.jpg" width="240" alt="Brew now or schedule the tea"> | <img src="docs/captures/minuteur-programmer.jpg" width="240" alt="Choosing the timer's start time"> |
+Everything it does: [Features](https://github.com/TheWorms/bru-tea/wiki/Features); what changed: [Changelog](https://github.com/TheWorms/bru-tea/wiki/Changelog).
 
 ## Build
 

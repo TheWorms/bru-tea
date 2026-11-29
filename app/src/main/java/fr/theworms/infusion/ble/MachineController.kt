@@ -251,6 +251,10 @@ class MachineController(
     private val appLanguage: () -> MachineLanguage = { MachineLanguage.FR },
 ) {
     private val _state = MutableStateFlow(MachineState())
+
+    /** Captures d'écran (tests seulement) : un état de machine montré tel quel, sans liaison. */
+    @androidx.annotation.VisibleForTesting
+    internal fun showForCapture(state: MachineState) { _state.value = state }
     val state: StateFlow<MachineState> = _state.asStateFlow()
 
     private val _brew = MutableStateFlow<BrewSession?>(null)
