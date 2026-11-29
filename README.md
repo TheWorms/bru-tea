@@ -13,7 +13,9 @@
 
 <p align="center">
   <a href="https://github.com/TheWorms/bru-tea/releases/latest"><img alt="Télécharger Infusion" src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger-Infusion-5b7a45?style=for-the-badge&logo=android&logoColor=white"></a>
-  <a href="https://github.com/TheWorms/bru-tea/wiki"><img alt="Lire le guide" src="https://img.shields.io/badge/Lire-le%20guide-1f3a3d?style=for-the-badge"></a>
+  <a href="https://github.com/TheWorms/bru-tea/wiki"><img alt="Wiki : le guide illustré" src="https://img.shields.io/badge/Wiki-1f3a3d?style=for-the-badge"></a>
+  <a href="https://github.com/TheWorms/bru-tea/wiki/Journal-des-versions"><img alt="Journal des versions" src="https://img.shields.io/badge/Journal%20des%20versions-1f3a3d?style=for-the-badge"></a>
+  <a href="https://github.com/TheWorms/bru-tea/wiki/%C3%80-venir"><img alt="À venir" src="https://img.shields.io/badge/%C3%80%20venir-1f3a3d?style=for-the-badge"></a>
 </p>
 
 <p align="center"><a href="README.en.md">English version</a></p>
