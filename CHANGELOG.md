@@ -1,7 +1,7 @@
 # Journal des versions
 
 ## 0.1.23
-- Infusion : dans l'anneau, Koala s'anime : son écran s'allume à l'envoi, le réservoir baisse au remplissage, le thé
+- Infusion : dans l'anneau, la machine BRU s'anime : son écran s'allume à l'envoi, le réservoir baisse au remplissage, le thé
   coule dans la tasse au service et la vapeur monte quand il est prêt. Pendant l'infusion, on plonge dans la chambre :
   les feuilles s'ouvrent, montent et redescendent avec l'eau chaude, qui prend la couleur du thé (thé noir, blanc, vert,
   rooibos, et les autres). L'heure où le thé sera prêt s'affiche sous le décompte, et les lignes de la fiche du thé

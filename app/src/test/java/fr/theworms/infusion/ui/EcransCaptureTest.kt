@@ -104,7 +104,7 @@ class EcransCaptureTest {
     @Composable
     private fun BrewSteeping(session: BrewSession, teaId: Long) {
         BrewOverlay(
-            session = session, machine = MachineState(name = "Koala", connection = MachineState.Connection.CONNECTED),
+            session = session, machine = MachineState(name = "Maker One", connection = MachineState.Connection.CONNECTED),
             onStop = {}, onRetry = {}, onEdit = null, onClose = {},
             tea = Tea(id = teaId, name = "Sencha", type = TeaType.GREEN, temperature = 80, waterMl = 250, steepSeconds = 90,
                 notes = "Thé vert le plus bu au Japon, fixé à la vapeur puis roulé en aiguilles. Tasse verte, fraîche et herbacée."),
@@ -136,7 +136,7 @@ class EcransCaptureTest {
                 "Earl Grey", 95, 250, 240, phase = BrewPhase.STEEPING, finished = true, problem = BrewProblem.OFFLINE,
                 error = text(R.string.problem_unreachable, text(R.string.link_no_answer)),
             ),
-            machine = MachineState(name = "Koala", connection = MachineState.Connection.OFFLINE),
+            machine = MachineState(name = "Maker One", connection = MachineState.Connection.OFFLINE),
             onStop = {}, onRetry = {}, onEdit = null, onClose = {},
         )
     }

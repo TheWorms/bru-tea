@@ -108,7 +108,7 @@ class BrewVisualTest {
         machineLook(BrewVisual(BrewStage.FILL, 0.5f, 0f, 0f, 0L), 250, water, live = true, offline = false).let {
             assertEquals(MachinePart.RESERVOIR, it.part); assertFalse(it.bubbles)
         }
-        val lost = MachineAlert(AlertKind.OFFLINE, raw("Koala ne répond pas"), raw("Reconnexion…"))
+        val lost = MachineAlert(AlertKind.OFFLINE, raw("Maker One ne répond pas"), raw("Reconnexion…"))
         machineLook(BrewVisual(BrewStage.SERVE, 1f, 1f, 0.5f, 0L), 250, lost, live = true, offline = true).let {
             assertNull(it.part); assertTrue(it.pour); assertTrue(it.offline)
         }

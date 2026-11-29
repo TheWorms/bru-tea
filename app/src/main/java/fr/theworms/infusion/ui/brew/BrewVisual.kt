@@ -104,7 +104,7 @@ fun teaTips(notes: String): List<String> =
     notes.split(Regex("(?<=[.!?…])\\s+")).map { it.trim() }.filter { it.length in 12..170 }.take(4)
 
 /**
- * Koala à l'étape montrée : l'écran pulse à l'envoi ; au remplissage, le réservoir baisse de l'eau demandée et des bulles y
+ * La machine à l'étape montrée : l'écran pulse à l'envoi ; au remplissage, le réservoir baisse de l'eau demandée et des bulles y
  * remontent ; au service, le thé coule et la tasse se remplit ; prêt, la vapeur monte. Une demande colore sa pièce et
  * arrête bulles et filet (la machine attend) ; `live` : l'infusion n'est pas finie ; `offline` : liaison perdue (grisée).
  */

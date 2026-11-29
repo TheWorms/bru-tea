@@ -83,7 +83,7 @@ private const val NOZZLE_Y = 268f
 /** Eau prise au réservoir pour une infusion, en pixels de l'image (250 ml ≈ 40 px). */
 fun tankDropFor(waterMl: Int): Float = (0.16f * waterMl).coerceIn(0f, 70f)
 
-/** Koala, la vraie image en calques : machine à tasse vide, réservoir vide, thé dans la tasse, pièce colorée, effets. */
+/** La machine BRU, la vraie image en calques : machine à tasse vide, réservoir vide, thé dans la tasse, pièce colorée, effets. */
 @Composable
 fun AnimatedMachine(
     look: MachineLook, family: SteepFamily, accent: Color, alertColor: Color, contentDescription: String?, modifier: Modifier = Modifier,

@@ -196,7 +196,7 @@ fun BrewOverlay(
                     }
                 }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Koala dans l'anneau ; pendant l'infusion, plongée dans la chambre où les feuilles dansent.
+                    // La machine dans l'anneau ; pendant l'infusion, plongée dans la chambre où les feuilles dansent.
                     Box(Modifier.size(272.dp), contentAlignment = Alignment.Center) {
                         AnimatedMachine(
                             look, family, accent = c.accent, alertColor = alertColor ?: AlertWarn,
