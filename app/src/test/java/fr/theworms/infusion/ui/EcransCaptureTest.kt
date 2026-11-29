@@ -1,5 +1,8 @@
 package fr.theworms.infusion.ui
 
+import fr.theworms.infusion.ble.ScheduledBrew
+import fr.theworms.infusion.ble.TimerPlan
+import fr.theworms.infusion.ui.brew.TimerSheetContent
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -94,6 +97,16 @@ class EcransCaptureTest {
         shot("$lang-accueil-infusion", "Sencha") {
             HomeScreen(container, lastTeaId = ids[2], onManual = {}, onManageFavorites = {}, onOpenTea = {}, onRepeat = {}, brew = steeping, onOpenBrew = {})
         }
+        // Minuteur (0.1.25) : la feuille « Programmer », puis l'accueil avec le thé programmé demain à 7:00.
+        shot("$lang-programmer") {
+            Box(Modifier.fillMaxSize().background(Infusion.colors.card)) { TimerSheetContent("Sencha", 80, 250, 90, dose = "4,5 g de thé", onConfirm = { _, _ -> }) }
+        }
+        val start = TimerPlan.startAt(System.currentTimeMillis(), 7, 0)
+        runBlocking { container.settings.setScheduledBrew(ScheduledBrew("Sencha", 80, 250, 90, ids[1], 7, 0, start)) }
+        shot("$lang-accueil-minuteur", "7:00") {
+            HomeScreen(container, lastTeaId = ids[2], onManual = {}, onManageFavorites = {}, onOpenTea = {}, onRepeat = {})
+        }
+        runBlocking { container.settings.setScheduledBrew(null) }
     }
 
     private fun steepingSession(teaId: Long): BrewSession {

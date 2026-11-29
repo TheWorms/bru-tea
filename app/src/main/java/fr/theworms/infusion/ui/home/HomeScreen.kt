@@ -1,6 +1,15 @@
 package fr.theworms.infusion.ui.home
 
 import fr.theworms.infusion.ui.brew.rememberBrewVisual
+import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import fr.theworms.infusion.text.UiText
+import fr.theworms.infusion.ui.brew.leftLabel
+import fr.theworms.infusion.ui.brew.clockLabel
+import fr.theworms.infusion.ble.TimerPlan
+import fr.theworms.infusion.ble.ScheduledBrew
 import android.text.format.DateFormat
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
@@ -128,6 +137,14 @@ fun HomeScreen(
     val onMachine = !appBrew && machine.connected &&
         ((machine.status == MachineTexts.BREWING && machine.subStatus != MachineTexts.SUB_ENJOY) || machine.status == MachineTexts.DISPENSING)
     val offline = machine.connection == MachineState.Connection.OFFLINE
+    // Minuteur réglé : retenu par l'app (thé, heure), ou seulement vu sur la machine (état 7, réglé ailleurs).
+    val scheduled by container.machine.scheduled.collectAsStateWithLifecycle()
+    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(scheduled) { while (scheduled != null) { clock = System.currentTimeMillis(); delay(30_000) } }
+    val timer = scheduled?.takeIf { brew == null && !onMachine && clock < it.startAt }
+    val machineTimer = brew == null && timer == null && machine.connected && machine.status == MachineTexts.ALARM_TIMER
+    var timerMessage by remember { mutableStateOf<UiText?>(null) }
+    var confirmCancel by remember { mutableStateOf(false) }
     val look = when {
         brew != null && vis != null -> machineLook(vis, brew.waterMl, alert, live = !brew.finished, offline = offline).let { if (steamOver) it.copy(steam = false) else it }
         onMachine -> MachineLook(display = Display.ON, part = alert?.let { MachinePart.of(it.motion) })
@@ -163,6 +180,8 @@ fun HomeScreen(
                     lastTea = lastTea, onRepeat = { if (lastTea != null) confirmRepeat = true }, onManual = onManual,
                     look = look, family = family, brewing = brew != null || onMachine,
                     brew = brew, vis = vis, now = now, onOpenBrew = onOpenBrew, onMachine = onMachine,
+                    timer = timer, machineTimer = machineTimer, clock = clock, timerMessage = timerMessage?.asString(),
+                    onCancelTimer = { confirmCancel = true },
                 )
                 SectionTitle(stringResource(R.string.home_favorites, favorites.size))
             }
@@ -181,6 +200,26 @@ fun HomeScreen(
                 }
             }
         }
+    }
+    // Annuler le minuteur : confirmé, puis la machine est jointe (bouton droit) ; le résultat reste affiché dans le bloc.
+    if (confirmCancel) {
+        val c = Infusion.colors
+        val t = timer
+        AlertDialog(
+            onDismissRequest = { confirmCancel = false },
+            title = { Text(stringResource(R.string.timer_cancel_title)) },
+            text = {
+                if (t != null) Text(stringResource(R.string.timer_cancel_body, t.name, stringResource(if (TimerPlan.isTomorrow(clock, t.startAt)) R.string.timer_day_tomorrow else R.string.timer_day_today), clockLabel(t.hour, t.minute)))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmCancel = false
+                    container.appScope.launch { timerMessage = container.machine.cancelSchedule() }
+                }) { Text(stringResource(R.string.timer_cancel_button), color = Infusion.colors.danger) }
+            },
+            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text(stringResource(R.string.action_keep), color = c.ink) } },
+            containerColor = c.card, titleContentColor = c.ink, textContentColor = c.muted,
+        )
     }
     // « Refaire » demande confirmation, avec le nom du thé et ses réglages.
     val repeatTea = lastTea
@@ -234,6 +273,8 @@ private fun MachineBlock(
     look: MachineLook = MachineLook(), family: SteepFamily = SteepFamily.AUTRES, brewing: Boolean = false,
     /** Pendant une infusion, à la place de « Refaire » et « À la main » : son bandeau (ou celui d'une infusion lancée sur la machine). */
     brew: BrewSession? = null, vis: BrewVisual? = null, now: Long = 0L, onOpenBrew: () -> Unit = {}, onMachine: Boolean = false,
+    /** Minuteur réglé (retenu par l'app), ou seulement vu sur la machine ; message d'une annulation. */
+    timer: ScheduledBrew? = null, machineTimer: Boolean = false, clock: Long = 0L, timerMessage: String? = null, onCancelTimer: () -> Unit = {},
 ) {
     val c = Infusion.colors
     val alertColor = if (alert?.error == true) AlertError else AlertWarn
@@ -270,6 +311,11 @@ private fun MachineBlock(
                     look, family, accent = c.accent, alertColor = alertColor, contentDescription = stringResource(R.string.machine_image),
                     modifier = Modifier.fillMaxSize(), steamBlur = 1.dp,
                 )
+                // Minuteur réglé : un petit réveil sur l'image de la machine.
+                if (timer != null || machineTimer) Box(
+                    Modifier.align(Alignment.BottomEnd).padding(bottom = 6.dp).size(30.dp).clip(CircleShape).background(c.deep).padding(3.dp).clip(CircleShape).background(c.accent),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(painterResource(R.drawable.ic_clock), contentDescription = null, tint = c.onAccent, modifier = Modifier.size(16.dp)) }
             }
         }
         if (alert != null) MachineAlertPanel(alert, showIcon = false)
@@ -279,7 +325,15 @@ private fun MachineBlock(
             // Thé prêt : « Refaire » et « À la main » reviennent sous le bandeau (la session se ferme au lancement suivant).
             if (brew.finished && alert == null) HomeButtons(connected, lastTea, onRepeat, onManual)
         } else if (alert == null) {
-            if (onMachine) MachineBrewStrip(machineName) else HomeButtons(connected, lastTea, onRepeat, onManual)
+            when {
+                onMachine -> MachineBrewStrip(machineName)
+                timer != null || machineTimer -> TimerStrip(timer, clock, timerMessage, onCancelTimer)
+                else -> {
+                    HomeButtons(connected, lastTea, onRepeat, onManual)
+                    // Minuteur annulé : le résultat reste un moment sous les boutons.
+                    if (timerMessage != null) TimerNote(timerMessage, warn = false)
+                }
+            }
         }
     }
 }
@@ -458,4 +512,56 @@ private fun MachineBrewStrip(machineName: String) {
         }
         LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(9.dp)), color = c.accent, trackColor = c.onDeep.copy(alpha = 0.14f))
     }
+}
+
+/**
+ * Minuteur réglé : le thé, l'heure de départ (aujourd'hui ou demain) et celle où il sera prêt, le temps restant ;
+ * dessous, « Annuler le minuteur ». Réglé ailleurs (seulement vu sur la machine) : sans détails.
+ */
+@Composable
+private fun TimerStrip(t: ScheduledBrew?, now: Long, message: String?, onCancel: () -> Unit) {
+    val c = Infusion.colors
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(18.dp)).background(c.onDeep.copy(alpha = 0.09f))
+                .padding(start = 10.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(46.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_clock), contentDescription = null, tint = c.accent, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(t?.name ?: stringResource(R.string.home_timer_machine), style = MaterialTheme.typography.titleMedium, color = c.onDeep, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (t != null) Text(
+                    stringResource(
+                        R.string.home_timer_sub, stringResource(if (TimerPlan.isTomorrow(now, t.startAt)) R.string.timer_day_tomorrow else R.string.timer_day_today),
+                        clockLabel(t.hour, t.minute), clockLabel(t.readyAt),
+                    ),
+                    style = MaterialTheme.typography.bodySmall, color = c.onDeepMuted,
+                )
+            }
+            if (t != null) Column(horizontalAlignment = Alignment.End) {
+                Text(leftLabel(t.startAt - now), style = MaterialTheme.typography.titleMedium, color = c.onDeep)
+                Text(stringResource(R.string.timer_left_label), style = MaterialTheme.typography.bodySmall, color = c.onDeepMuted)
+            }
+        }
+        if (message != null) TimerNote(message, warn = true)
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).border(1.5.dp, c.onDeep.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                .clickable(role = Role.Button, onClick = onCancel),
+            contentAlignment = Alignment.Center,
+        ) { Text(stringResource(R.string.timer_cancel_button), style = MaterialTheme.typography.labelLarge, color = c.onDeep) }
+    }
+}
+
+/** Résultat d'une annulation de minuteur, sous le bandeau (orange s'il reste réglé, sinon discret). */
+@Composable
+private fun TimerNote(text: String, warn: Boolean) {
+    val c = Infusion.colors
+    Text(
+        text, style = MaterialTheme.typography.bodySmall, color = if (warn) c.heatInk else c.onDeep,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (warn) c.heatSoft else c.onDeep.copy(alpha = 0.09f))
+            .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 14.dp, vertical = 10.dp),
+    )
 }

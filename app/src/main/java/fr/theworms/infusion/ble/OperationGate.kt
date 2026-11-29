@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 
 /** Opérations de l'onglet Machine qui échangent plusieurs trames avec la machine. */
-enum class MachineOp { SYNC, READ, SETUP }
+enum class MachineOp { SYNC, READ, SETUP, TIMER }
 
 /**
  * Une seule de ces opérations à la fois, suivie hors de l'écran. Elles tournent dans le scope de l'app : l'onglet

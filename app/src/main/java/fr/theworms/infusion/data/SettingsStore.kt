@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import fr.theworms.infusion.ble.ScheduledBrew
 import fr.theworms.infusion.ui.theme.Accent
 import fr.theworms.infusion.ui.theme.NavDisplay
 import fr.theworms.infusion.ui.theme.ThemeMode
@@ -63,6 +64,8 @@ class SettingsStore(private val context: Context) {
         val installId = stringPreferencesKey("installation")
         val alertSound = booleanPreferencesKey("alerte_bip")
         val alertVibration = booleanPreferencesKey("alerte_vibration")
+        /** Minuteur réglé sur la machine (JSON de ScheduledBrew), le temps de l'afficher et de suivre son infusion. */
+        val timer = stringPreferencesKey("minuteur")
     }
 
     /**
@@ -93,6 +96,15 @@ class SettingsStore(private val context: Context) {
     )
 
     suspend fun setTheme(value: ThemeMode) = context.dataStore.edit { it[Keys.theme] = value.name }
+
+    /** Minuteur réglé sur la machine, ou null (aucun, ou illisible). Une erreur de lecture passagère donne null. */
+    val scheduledBrew: Flow<ScheduledBrew?> = context.dataStore.data
+        .retryWhen { cause, attempt -> if (cause !is IOException) false else { if (attempt == 0L) emit(emptyPreferences()); delay(1_000); true } }
+        .map { ScheduledBrew.fromJson(it[Keys.timer]) }
+
+    suspend fun setScheduledBrew(value: ScheduledBrew?) = context.dataStore.edit { p ->
+        if (value == null) p.remove(Keys.timer) else p[Keys.timer] = value.toJson()
+    }
     suspend fun setAccent(value: Accent) = context.dataStore.edit { it[Keys.accent] = value.name }
     suspend fun setNavDisplay(value: NavDisplay) = context.dataStore.edit { it[Keys.navDisplay] = value.name }
     /** Nouvelle machine : l'adresse et son nom Bluetooth ; le nom choisi pour l'ancienne est oublié. */

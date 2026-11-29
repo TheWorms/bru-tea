@@ -16,6 +16,10 @@ object MakerOneProtocol {
     const val SETUP_WRITE = 44
     const val BREW = 64
     const val RESULT_BREW = 65
+    /** Réponse à une commande de contrôle (70, forme longue). */
+    const val RESULT_CONTROL = 71
+    /** Type de départ du 64 : 0 infusion, 2 minuteur, 14 détartrage. */
+    const val TASK_ALARM = 2
     const val CANCEL = 66
     const val STATUS_REQUEST = 68
     const val STATUS = 69
@@ -65,14 +69,29 @@ object MakerOneProtocol {
     fun button(code: Int): ByteArray = frame(BUTTON, byteArrayOf(code.toByte()))
 
     /** Infusion, réglages en index de la machine. `identity` présent : forme longue (firmware récent). */
-    fun brew(settings: BrewCodes, identity: BrewIdentity?): ByteArray {
+    fun brew(settings: BrewCodes, identity: BrewIdentity?): ByteArray = start(0, settings, identity, 0, 0)
+
+    /**
+     * Minuteur : la même commande que l'infusion, type de départ 2, avec l'heure
+     * (0 à 23) et la minute (0 à 59) de départ, sur l'horloge de la machine. La machine garde le minuteur et lance
+     * le thé seule à l'heure dite.
+     */
+    fun alarm(settings: BrewCodes, identity: BrewIdentity?, hour: Int, minute: Int): ByteArray {
+        require(hour in 0..23 && minute in 0..59) { "Heure $hour:$minute hors de 0..23 / 0..59" }
+        return start(TASK_ALARM, settings, identity, hour, minute)
+    }
+
+    private fun start(task: Int, settings: BrewCodes, identity: BrewIdentity?, hour: Int, minute: Int): ByteArray {
         val params = byteArrayOf(
-            0, settings.temperature.toByte(), settings.time.toByte(), settings.water.toByte(),
-            0, 0, 0, 1, 0, 0, 0, // rinçage, intensité, délai de rinçage : non ; bip de fin : oui
+            task.toByte(), settings.temperature.toByte(), settings.time.toByte(), settings.water.toByte(),
+            0, 0, 0, 1, hour.toByte(), minute.toByte(), 0, // rinçage, intensité, délai de rinçage : non ; bip de fin : oui
         )
         val payload = if (identity == null) params else params + identity.bytes()
         return frame(BREW, payload, payload.size + 4)
     }
+
+    /** Contrôle, forme longue : un appui sur un bouton, réponse 71. */
+    fun control(event: Int): ByteArray = frame(BUTTON, byteArrayOf(event.toByte(), 0, 0, 0, 0), 9)
 
     /** Écriture du préréglage `slot` (1 à 10). Ordre : durée, température, eau. */
     fun presetWrite(slot: Int, settings: BrewCodes, name: String, teaId: Long?): ByteArray {
@@ -184,6 +203,7 @@ object MakerOneProtocol {
             code == STATUS && frame.size >= 5 -> Incoming.Status(b3, frame[4].toInt() and 0xFF, valid)
             code == RESULT_BREW -> Incoming.BrewResult(b3, valid)
             code == RESULT_PRESET -> Incoming.PresetResult(b3, valid)
+            code == RESULT_CONTROL -> Incoming.ControlResult(b3, valid)
             else -> Incoming.Unknown(code, frame, valid)
         }
     }
@@ -279,6 +299,7 @@ sealed interface Incoming {
     val valid: Boolean
     data class Status(val status: Int, val subStatus: Int, override val valid: Boolean) : Incoming
     data class BrewResult(val code: Int, override val valid: Boolean) : Incoming
+    data class ControlResult(val code: Int, override val valid: Boolean) : Incoming
     data class PresetResult(val code: Int, override val valid: Boolean) : Incoming
     data class Unknown(val code: Int, val bytes: ByteArray, override val valid: Boolean) : Incoming
 }

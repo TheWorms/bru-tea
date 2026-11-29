@@ -1,5 +1,6 @@
 package fr.theworms.infusion.ui
 
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.flow.flowOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -153,6 +154,10 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
     // Pourquoi « Infuser » est grisé (fiche d'un thé, mode manuel) : pas de machine, connexion, Bluetooth coupé…
     val whyNoBrew = ConnectionTexts.whyNoBrew(machine.connection, bluetoothOn, machine.problem)
     var brewError by remember { mutableStateOf<UiText?>(null) }
+    // Minuteur : réglage en cours (quelques secondes : mise à l'heure, envoi, relecture), puis l'accueil, ou ce qui ne va pas.
+    var timerBusy by remember { mutableStateOf(false) }
+    var timerError by remember { mutableStateOf<UiText?>(null) }
+    var timerSet by remember { mutableIntStateOf(0) }
     val manualBrewName = stringResource(R.string.manual_brew_name)
     // Lance une infusion ; l'écran d'infusion s'affiche par-dessus tout tant qu'elle n'est pas fermée.
     // Notifications (Android 13+) : pour suivre l'infusion hors de l'app ; demandées au lancement d'une infusion.
@@ -177,6 +182,17 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
         container.appScope.launch {
             val error = block()
             withContext(Dispatchers.Main) { brewError = error }
+        }
+    }
+    val schedule: (suspend () -> UiText?) -> Unit = schedule@{ block ->
+        if (timerBusy) return@schedule
+        timerBusy = true
+        container.appScope.launch {
+            val error = block()
+            withContext(Dispatchers.Main) {
+                timerBusy = false
+                if (error == null) timerSet++ else timerError = error
+            }
         }
     }
     /** Navigation seulement depuis l'écran affiché : un double appui ou l'écran qui sort ne naviguent pas deux fois. */
@@ -223,6 +239,7 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
                     ManualBrewScreen(
                         connected = machine.connected, whyNoBrew = whyNoBrew,
                         onBrew = { t, ml, s -> startBrew { container.machine.brew(manualBrewName, t, ml, s) } },
+                        onSchedule = { t, ml, s, h, m -> schedule { container.machine.scheduleBrew(manualBrewName, t, ml, s, null, h, m) } },
                         // « manuel » dit d'où l'on vient : des réglages égaux à ceux d'un thé neuf ne cachent plus les champs.
                         onSaveAsTea = { t, ml, s -> e.go { nav.navigate("edition/0?t=$t&ml=$ml&s=$s&manuel=true") } },
                     )
@@ -233,6 +250,7 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
                         container, id, connected = machine.connected, whyNoBrew = whyNoBrew,
                         onBack = { e.go { nav.popBackStack() } }, onEdit = { e.go { nav.navigate("edition/$id") } },
                         onBrew = { tea -> startBrew { container.machine.brew(tea) } },
+                        onSchedule = { tea, h, m -> schedule { container.machine.scheduleBrew(tea.name, tea.temperature, tea.waterMl, tea.steepSeconds, tea.id, h, m) } },
                     )
                 }
                 composable(
@@ -273,6 +291,25 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
             onEdit = { id -> container.machine.closeBrew(); brewError = null; nav.navigate("edition/$id") },
             onClose = { container.machine.closeBrew(); brewError = null },
             tea = brewTea, onMinimize = { minimizedBrew = session.id; goTab(Tab.HOME) },
+        )
+    }
+    // Minuteur réglé : retour à l'accueil, qui le montre (thé, heure de départ, temps restant).
+    LaunchedEffect(timerSet) { if (timerSet > 0) goTab(Tab.HOME) }
+    if (timerBusy) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.timer_setting)) },
+            text = { LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent, trackColor = c.line) },
+            confirmButton = {},
+            containerColor = c.card, titleContentColor = c.ink, textContentColor = c.muted,
+        )
+    }
+    timerError?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { timerError = null },
+            title = { Text(stringResource(R.string.timer_not_set_title)) }, text = { Text(msg.asString()) },
+            confirmButton = { TextButton(onClick = { timerError = null }) { Text(stringResource(R.string.ok), color = c.ink) } },
+            containerColor = c.card, titleContentColor = c.ink, textContentColor = c.muted,
         )
     }
     if (brew == null) brewError?.let { msg ->

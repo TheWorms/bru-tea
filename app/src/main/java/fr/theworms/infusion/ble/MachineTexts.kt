@@ -11,6 +11,8 @@ object MachineTexts {
     const val MENU = 2
     const val BREWING = 5
     const val DISPENSING = 6
+    /** Minuteur réglé : la machine attend l'heure de départ. */
+    const val ALARM_TIMER = 7
     const val WARNING = 12
     const val ERROR = 13
     const val LID_REMINDER = 23

@@ -1,5 +1,6 @@
 package fr.theworms.infusion.ui.brew
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
@@ -61,8 +62,11 @@ fun ManualBrewScreen(
     whyNoBrew: UiText? = null,
     onBrew: (Int, Int, Int) -> Unit = { _, _, _ -> },
     onSaveAsTea: (Int, Int, Int) -> Unit = { _, _, _ -> },
+    /** Minuteur : la machine lancera ces réglages seule à l'heure choisie (température, eau, durée, heure, minute). */
+    onSchedule: (Int, Int, Int, Int, Int) -> Unit = { _, _, _, _, _ -> },
 ) {
     val c = Infusion.colors
+    var scheduling by rememberSaveable { mutableStateOf(false) }
     var temp by rememberSaveable { mutableIntStateOf(90) }
     var water by rememberSaveable { mutableIntStateOf(250) }
     var steep by rememberSaveable { mutableIntStateOf(180) }
@@ -136,6 +140,23 @@ fun ManualBrewScreen(
             Text(
                 stringResource(R.string.manual_brew_button, specLine(temp, water, steep)),
                 style = MaterialTheme.typography.labelLarge, color = c.onAccent,
+            )
+        }
+        // Minuteur : les mêmes réglages, lancés par la machine seule à l'heure choisie.
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp)).border(1.5.dp, if (connected) c.accent else c.line, RoundedCornerShape(16.dp))
+                .clickable(enabled = connected) { scheduling = true },
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.ic_clock), contentDescription = null, tint = if (connected) c.accentInk else c.muted, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.action_schedule), style = MaterialTheme.typography.labelLarge, color = if (connected) c.accentInk else c.muted)
+        }
+        if (scheduling) {
+            TimerSheet(
+                stringResource(R.string.manual_brew_name), temp, water, steep, dose = null,
+                onDismiss = { scheduling = false },
+                onConfirm = { h, m -> scheduling = false; onSchedule(temp, water, steep, h, m) },
             )
         }
         Box(

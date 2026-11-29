@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 0.1.25
+- Minuteur d'infusion : « Programmer » à côté d'« Infuser », sur la fiche d'un thé et en mode manuel. On choisit
+  l'heure et la minute (raccourcis « Dans 30 min », « Dans 1 h », « Demain 7:00 ») ; l'app dit si le départ est
+  aujourd'hui ou demain, l'heure où le thé sera prêt, et rappelle quoi préparer avant de partir (thé, eau, tasse).
+  Elle remet la machine à l'heure, envoie le minuteur et vérifie que la machine l'affiche. La machine lance ensuite le
+  thé seule, téléphone présent ou non.
+- Accueil : le thé programmé, l'heure de départ et le temps restant, un petit réveil sur la machine ; « Annuler le
+  minuteur » (avec confirmation). Hors de portée, l'app dit que le minuteur reste réglé. À l'heure, si le téléphone est
+  près de la machine, l'app suit l'infusion comme d'habitude.
+
 ## 0.1.24
 - Arrêt plus clair : 3 s après « Arrêter », l'app relit la machine et le dit : « la machine s'est bien arrêtée », ou,
   si elle infuse encore, « arrête-la sur la machine ». Sans réponse, « Arrêt envoyé » reste (rien n'est affirmé).

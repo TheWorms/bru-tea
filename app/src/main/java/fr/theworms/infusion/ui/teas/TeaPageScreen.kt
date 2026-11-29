@@ -1,5 +1,10 @@
 package fr.theworms.infusion.ui.teas
 
+import fr.theworms.infusion.ui.brew.TimerSheet
+import androidx.compose.foundation.border
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -77,8 +82,11 @@ fun TeaPageScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onBrew: (Tea) -> Unit,
+    /** Minuteur : la machine lancera ce thé seule à l'heure choisie. */
+    onSchedule: (Tea, Int, Int) -> Unit = { _, _, _ -> },
 ) {
     val c = Infusion.colors
+    var scheduling by rememberSaveable { mutableStateOf(false) }
     val metric = Infusion.metric
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -166,17 +174,30 @@ fun TeaPageScreen(
                 Modifier.fillMaxWidth().background(c.background).windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
             ) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 62.dp).alpha(if (connected) 1f else 0.45f).clip(RoundedCornerShape(20.dp))
-                        .background(c.accent).clickable(enabled = connected) { onBrew(t) },
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(R.drawable.ic_play), contentDescription = null, tint = c.onAccent, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.action_brew), style = MaterialTheme.typography.titleMedium, color = c.onAccent)
-                    Spacer(Modifier.width(10.dp))
-                    // Opaque : à 75 %, ces 12 sp tombaient sous 4,5:1 sur chacune des six couleurs.
-                    Text(specLine(t.temperature, t.waterMl, t.steepSeconds), style = MaterialTheme.typography.bodySmall, color = c.onAccent)
+                // « Infuser » (réglages dessous) et « Programmer » (minuteur : la machine lancera ce thé seule).
+                Row(Modifier.fillMaxWidth().alpha(if (connected) 1f else 0.45f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.weight(1.6f).heightIn(min = 62.dp).clip(RoundedCornerShape(20.dp))
+                            .background(c.accent).clickable(enabled = connected) { onBrew(t) }.padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_play), contentDescription = null, tint = c.onAccent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(stringResource(R.string.action_brew), style = MaterialTheme.typography.titleMedium, color = c.onAccent)
+                            // Opaque : à 75 %, ces 12 sp tombaient sous 4,5:1 sur chacune des six couleurs.
+                            Text(specLine(t.temperature, t.waterMl, t.steepSeconds), style = MaterialTheme.typography.bodySmall, color = c.onAccent, maxLines = 1)
+                        }
+                    }
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 62.dp).clip(RoundedCornerShape(20.dp)).border(1.5.dp, c.accent, RoundedCornerShape(20.dp))
+                            .clickable(enabled = connected) { scheduling = true }.padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_clock), contentDescription = null, tint = c.accentInk, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.action_schedule), style = MaterialTheme.typography.titleMedium, color = c.accentInk, maxLines = 1)
+                    }
                 }
                 if (!connected) {
                     Text(
@@ -185,6 +206,14 @@ fun TeaPageScreen(
                     )
                 }
             }
+        }
+        if (scheduling) {
+            val dose = grams?.let { stringResource(R.string.dose_title, Catalog.formatGramsLabel(it, displayedLanguage())) }
+            TimerSheet(
+                t.name, t.temperature, t.waterMl, t.steepSeconds, dose,
+                onDismiss = { scheduling = false },
+                onConfirm = { h, m -> scheduling = false; onSchedule(t, h, m) },
+            )
         }
         // Boutons en verre fumé, fixes au-dessus de la photo.
         Row(

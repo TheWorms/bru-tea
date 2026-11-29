@@ -1,5 +1,7 @@
 package fr.theworms.infusion.ble
 
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
 import fr.theworms.infusion.text.text
 import fr.theworms.infusion.text.raw
 import fr.theworms.infusion.text.plural
@@ -253,6 +255,9 @@ class MachineController(
 
     private val _brew = MutableStateFlow<BrewSession?>(null)
     val brew: StateFlow<BrewSession?> = _brew.asStateFlow()
+
+    /** Minuteur réglé sur la machine, tel que l'app l'a retenu (null s'il n'y en a pas). */
+    val scheduled: StateFlow<ScheduledBrew?> = settings.scheduledBrew.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Résultat du dernier changement de langue ou d'unités, gardé ici : changer de langue recrée l'écran. */
     private val _setupMessage = MutableStateFlow<UiText?>(null)
@@ -533,7 +538,86 @@ class MachineController(
         if (f is Incoming.Status) {
             _state.update { it.copy(status = f.status, subStatus = f.subStatus) }
             _brew.update { it?.let { b -> BrewRules.onStatus(b, f.status, f.subStatus, System.currentTimeMillis()) } }
+            followTimerStart(f.status)
         }
+    }
+
+    /**
+     * À l'heure du minuteur, la machine lance le thé seule : si l'app la voit infuser à ce moment (téléphone près
+     * d'elle), elle suit cette infusion comme une infusion lancée depuis l'app (fenêtre, décompte depuis l'heure de
+     * départ, notification), puis oublie le minuteur.
+     */
+    private fun followTimerStart(status: Int) {
+        val t = scheduled.value ?: return
+        val now = System.currentTimeMillis()
+        if (status != MachineTexts.BREWING || _brew.value?.finished == false || !TimerPlan.isItsStart(t, now)) return
+        val session = BrewSession(t.name, t.temperature, t.waterMl, MachineLimits.roundSteep(t.steepSeconds), teaId = t.teaId, commandSent = true)
+        _brew.value = BrewRules.onAccepted(session, minOf(now, maxOf(t.startAt, now - TimerPlan.FOLLOW_WINDOW_MS)), brewing = true)
+        startSessionWatch()
+        scope.launch { settings.setScheduledBrew(null) }
+    }
+
+    /**
+     * Minuteur (comme l'app BRU 1.13.1) : la machine est relue (pas de minuteur déjà réglé, pas d'infusion en cours),
+     * remise à l'heure (elle part sur son horloge), puis reçoit la commande d'infusion de type « minuteur » avec l'heure
+     * et la minute de départ ; armé, elle passe à l'état « minuteur » (7), relu jusqu'à 4 fois. Renvoie null s'il est
+     * réglé (et retenu), sinon ce qui ne va pas.
+     */
+    suspend fun scheduleBrew(name: String, temperature: Int, waterMl: Int, steepSeconds: Int, teaId: Long?, hour: Int, minute: Int): UiText? =
+        gate.run(MachineOp.TIMER, text(R.string.machine_busy)) { armTimer(name, temperature, waterMl, steepSeconds, teaId, hour, minute) }
+
+    private suspend fun armTimer(name: String, temperature: Int, waterMl: Int, steepSeconds: Int, teaId: Long?, hour: Int, minute: Int): UiText? {
+        if (_brew.value?.finished == false) return text(R.string.timer_busy_brewing)
+        if (!ensureConnected(userInitiated = true)) return _state.value.problem ?: text(R.string.machine_unreachable)
+        when (readStatus()?.status) {
+            MachineTexts.ALARM_TIMER -> return text(R.string.timer_already)
+            MachineTexts.BREWING, MachineTexts.DISPENSING -> return text(R.string.timer_busy_brewing)
+        }
+        if (transport.write(MakerOneProtocol.setTime(localEpochSeconds())) != WriteResult.OK) return text(R.string.timer_clock_failed)
+        delay(200)
+        val st = _state.value
+        val codes = BrewCodes(
+            MakerOneProtocol.temperatureCode(temperature),
+            MakerOneProtocol.timeCode(steepSeconds),
+            MakerOneProtocol.waterCode(waterMl, st.supportsHalfWater),
+        )
+        val identity = if (st.supportsExtended) BrewIdentity(MakerOneProtocol.installId8(settings.installId()), name) else null
+        val result = sendAndAwait(MakerOneProtocol.alarm(codes, identity, hour, minute)) { it is Incoming.BrewResult || it is Incoming.PresetResult }
+        when (result) {
+            null -> return text(R.string.timer_no_answer)
+            is Incoming.BrewResult -> MachineTexts.brewResult(result.code)?.let { return it }
+            is Incoming.PresetResult -> MachineTexts.presetResult(result.code)?.let { return text(R.string.brew_refused_preset, it) }
+            else -> Unit
+        }
+        repeat(4) {
+            delay(500)
+            if (readStatus()?.status == MachineTexts.ALARM_TIMER) {
+                val startAt = TimerPlan.startAt(System.currentTimeMillis(), hour, minute)
+                settings.setScheduledBrew(ScheduledBrew(name, temperature, waterMl, MachineLimits.steepDurations[codes.time], teaId, hour, minute, startAt))
+                return null
+            }
+        }
+        return text(R.string.timer_not_confirmed)
+    }
+
+    /**
+     * Annule le minuteur : comme l'app BRU, un appui sur le bouton droit de la machine (contrôle 70, réponse 71), puis
+     * relecture : plus à l'état « minuteur », il est annulé. Hors de portée, il reste réglé (la machine démarrera).
+     */
+    suspend fun cancelSchedule(): UiText = gate.run(MachineOp.TIMER, text(R.string.machine_busy)) {
+        if (!ensureConnected(userInitiated = true)) return@run text(R.string.timer_cancel_unreachable)
+        if (readStatus()?.status != MachineTexts.ALARM_TIMER) {
+            // Plus de minuteur sur la machine (annulé sur elle, ou déjà parti) : rien à envoyer.
+            settings.setScheduledBrew(null)
+            return@run text(R.string.timer_cancelled)
+        }
+        sendAndAwait(MakerOneProtocol.control(MakerOneProtocol.BUTTON_OK), timeoutMs = 3_000L) { it is Incoming.ControlResult }
+        delay(500)
+        val after = readStatus()?.status
+        if (after != null && after != MachineTexts.ALARM_TIMER) {
+            settings.setScheduledBrew(null)
+            text(R.string.timer_cancelled)
+        } else text(R.string.timer_cancel_refused)
     }
 
     /**

@@ -409,7 +409,7 @@
     <string name="home_state_ready">thé prêt</string>
     <string name="brew_stop_confirmed">Infusion arrêtée : la machine s’est bien arrêtée.</string>
     <string name="brew_stop_still">La machine a accepté l’arrêt mais infuse encore. Si elle ne s’arrête pas d’elle-même, arrête-la sur la machine.</string>
-    <string name="brew_machine_op_busy">Un envoi à la machine est en cours (onglet Machine) : réessaie quand il est fini.</string>
+    <string name="brew_machine_op_busy">Un envoi à la machine est en cours : réessaie quand il est fini.</string>
     <string name="brew_retry_enjoy">La machine affiche « bonne dégustation » : ce thé est peut-être déjà servi. Rien n’a été renvoyé ; réessaie quand la machine est revenue à l’accueil.</string>
     <string name="machine_firmware_old">%1$s · ancien : mets-le à jour avec l’app officielle de BRU (Réglages), certaines fonctions en ont besoin</string>
     <plurals name="pair_found">
@@ -464,4 +464,44 @@
         <item quantity="many">%1$d thés de la base ont une photo d’avant cette version : l’app ne sait pas si elles viennent de la base ou de ta galerie. Les remplacer par les photos de la base ? Ta galerie n’est pas touchée.</item>
         <item quantity="other">%1$d thés de la base ont une photo d’avant cette version : l’app ne sait pas si elles viennent de la base ou de ta galerie. Les remplacer par les photos de la base ? Ta galerie n’est pas touchée.</item>
     </plurals>
+
+    <!-- Minuteur -->
+    <string name="action_schedule">Programmer</string>
+    <string name="timer_title">Programmer l’infusion</string>
+    <string name="timer_hour_up">Heure suivante</string>
+    <string name="timer_hour_down">Heure précédente</string>
+    <string name="timer_minute_up">5 minutes de plus</string>
+    <string name="timer_minute_down">5 minutes de moins</string>
+    <string name="timer_in_30">Dans 30 min</string>
+    <string name="timer_in_60">Dans 1 h</string>
+    <string name="timer_tomorrow_7">Demain 7:00</string>
+    <string name="timer_start_today">Départ aujourd’hui à %1$s</string>
+    <string name="timer_start_tomorrow">Départ demain à %1$s</string>
+    <string name="timer_ready">Thé prêt vers %1$s · départ dans %2$s</string>
+    <string name="timer_left_hours">%1$d h %2$02d</string>
+    <string name="timer_left_minutes">%1$d min</string>
+    <string name="timer_left_label">avant le départ</string>
+    <string name="timer_before">Avant de partir</string>
+    <string name="timer_check_tea">Le thé dans la chambre d’infusion</string>
+    <string name="timer_check_dose">%1$s dans la chambre d’infusion</string>
+    <string name="timer_check_water">Au moins %1$s d’eau dans le réservoir</string>
+    <string name="timer_check_cup">Une tasse en place</string>
+    <string name="timer_confirm">Programmer à %1$s</string>
+    <string name="timer_day_today">aujourd’hui</string>
+    <string name="timer_day_tomorrow">demain</string>
+    <string name="home_timer_sub">Départ %1$s à %2$s · prêt vers %3$s</string>
+    <string name="home_timer_machine">Minuteur réglé sur la machine</string>
+    <string name="timer_cancel_title">Annuler le minuteur ?</string>
+    <string name="timer_cancel_body">« %1$s » ne partira pas %2$s à %3$s.</string>
+    <string name="timer_cancel_button">Annuler le minuteur</string>
+    <string name="timer_cancelled">Minuteur annulé.</string>
+    <string name="timer_cancel_unreachable">La machine est hors de portée : le minuteur reste réglé et le thé partira à l’heure. Approche-toi et réessaie, ou annule-le sur la machine (bouton droit).</string>
+    <string name="timer_cancel_refused">La machine n’a pas accepté l’annulation : annule le minuteur sur la machine (bouton droit).</string>
+    <string name="timer_busy_brewing">La machine infuse : programme le minuteur quand elle a fini.</string>
+    <string name="timer_already">Un minuteur est déjà réglé sur la machine : annule-le d’abord (accueil).</string>
+    <string name="timer_clock_failed">La machine n’a pas pu être mise à l’heure : rien n’a été programmé.</string>
+    <string name="timer_no_answer">La machine n’a pas répondu : le minuteur n’est peut-être pas réglé. Regarde son écran.</string>
+    <string name="timer_not_confirmed">La machine a répondu mais n’affiche pas de minuteur : regarde son écran.</string>
+    <string name="timer_not_set_title">Minuteur pas réglé</string>
+    <string name="timer_setting">Réglage du minuteur sur la machine…</string>
 </resources>

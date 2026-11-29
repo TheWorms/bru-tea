@@ -408,7 +408,7 @@
     <string name="home_state_ready">tea ready</string>
     <string name="brew_stop_confirmed">Brew stopped: the machine has stopped.</string>
     <string name="brew_stop_still">The machine accepted the stop but is still brewing. If it doesn’t stop by itself, stop it on the machine.</string>
-    <string name="brew_machine_op_busy">Something is being sent to the machine (Machine tab): try again when it’s done.</string>
+    <string name="brew_machine_op_busy">Something is being sent to the machine: try again when it’s done.</string>
     <string name="brew_retry_enjoy">The machine shows “enjoy”: this tea may already be served. Nothing was sent again; try again once the machine is back on its home screen.</string>
     <string name="machine_firmware_old">%1$s · out of date: update it with the official BRU app (Settings), some features need it</string>
     <plurals name="pair_found">
@@ -461,4 +461,44 @@
         <item quantity="one">%1$d tea from the base has a photo from before this version: the app cannot tell whether it comes from the base or from your gallery. Replace it with the base photo? Your gallery is not touched.</item>
         <item quantity="other">%1$d teas from the base have a photo from before this version: the app cannot tell whether they come from the base or from your gallery. Replace them with the base photos? Your gallery is not touched.</item>
     </plurals>
+
+    <!-- Minuteur -->
+    <string name="action_schedule">Schedule</string>
+    <string name="timer_title">Schedule the brew</string>
+    <string name="timer_hour_up">Next hour</string>
+    <string name="timer_hour_down">Previous hour</string>
+    <string name="timer_minute_up">5 minutes later</string>
+    <string name="timer_minute_down">5 minutes earlier</string>
+    <string name="timer_in_30">In 30 min</string>
+    <string name="timer_in_60">In 1 h</string>
+    <string name="timer_tomorrow_7">Tomorrow 7:00</string>
+    <string name="timer_start_today">Starts today at %1$s</string>
+    <string name="timer_start_tomorrow">Starts tomorrow at %1$s</string>
+    <string name="timer_ready">Tea ready around %1$s · starts in %2$s</string>
+    <string name="timer_left_hours">%1$d h %2$02d</string>
+    <string name="timer_left_minutes">%1$d min</string>
+    <string name="timer_left_label">before start</string>
+    <string name="timer_before">Before you go</string>
+    <string name="timer_check_tea">Tea in the brewing chamber</string>
+    <string name="timer_check_dose">%1$s in the brewing chamber</string>
+    <string name="timer_check_water">At least %1$s of water in the tank</string>
+    <string name="timer_check_cup">A cup in place</string>
+    <string name="timer_confirm">Schedule at %1$s</string>
+    <string name="timer_day_today">today</string>
+    <string name="timer_day_tomorrow">tomorrow</string>
+    <string name="home_timer_sub">Starts %1$s at %2$s · ready around %3$s</string>
+    <string name="home_timer_machine">Timer set on the machine</string>
+    <string name="timer_cancel_title">Cancel the timer?</string>
+    <string name="timer_cancel_body">“%1$s” won’t start %2$s at %3$s.</string>
+    <string name="timer_cancel_button">Cancel the timer</string>
+    <string name="timer_cancelled">Timer cancelled.</string>
+    <string name="timer_cancel_unreachable">The machine is out of reach: the timer stays set and the tea will start on time. Come closer and try again, or cancel it on the machine (right button).</string>
+    <string name="timer_cancel_refused">The machine didn’t accept the cancel: cancel the timer on the machine (right button).</string>
+    <string name="timer_busy_brewing">The machine is brewing: schedule the timer once it’s done.</string>
+    <string name="timer_already">A timer is already set on the machine: cancel it first (home).</string>
+    <string name="timer_clock_failed">The machine’s clock couldn’t be set: nothing was scheduled.</string>
+    <string name="timer_no_answer">The machine didn’t answer: the timer may not be set. Check its screen.</string>
+    <string name="timer_not_confirmed">The machine answered but shows no timer: check its screen.</string>
+    <string name="timer_not_set_title">Timer not set</string>
+    <string name="timer_setting">Setting the timer on the machine…</string>
 </resources>
