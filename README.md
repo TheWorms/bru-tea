@@ -21,6 +21,8 @@ applis, puis une confirmation d'Android ; les suivantes s'installent sans confir
 - Thés : sa propre liste (photo, réglages, notes), avec suggestions et fiches reprises d'une base publique
   de thés (dépôt [TheWorms/tea-db](https://github.com/TheWorms/tea-db), voir `docs/base-thes.md`).
 - Infusion depuis le téléphone, suivie à l'écran et en notification, y compris app fermée.
+- Minuteur : programmer un thé à une heure choisie ; la machine le garde et démarre seule, même
+  téléphone éloigné. L'accueil montre le thé programmé et permet de l'annuler.
 - Machine : jusqu'à 10 thés synchronisés sur la machine (seulement sur demande), nom de la machine, langue
   (français, anglais) et unités, heure.
 - Pas de mise à jour du firmware de la machine : elle reste réservée à l'app officielle.
@@ -36,6 +38,10 @@ Le protocole Bluetooth de la machine est implémenté dans `app/src/main/java/fr
 | Machine | Réglages |
 |:---:|:---:|
 | <img src="docs/captures/machine.jpg" width="240" alt="Thés synchronisés sur la machine"> | <img src="docs/captures/reglages.jpg" width="240" alt="Réglages de la machine et de l'app"> |
+
+| Infuser ou programmer | Minuteur |
+|:---:|:---:|
+| <img src="docs/captures/minuteur-infuser.jpg" width="240" alt="Infuser maintenant ou programmer le thé"> | <img src="docs/captures/minuteur-programmer.jpg" width="240" alt="Choix de l'heure de départ du minuteur"> |
 
 ## Construire
 

@@ -20,6 +20,8 @@ for Android's confirmation; later ones install without confirmation.
 - Teas: your own list (photo, settings, notes), with suggestions and sheets taken from a public tea
   database (repository [TheWorms/tea-db](https://github.com/TheWorms/tea-db), see `docs/base-thes.md`).
 - Brewing from the phone, followed on screen and in a notification, even with the app closed.
+- Timer: schedule a tea at a chosen time; the machine keeps it and starts on its own, even with the
+  phone away. The home screen shows the scheduled tea and lets you cancel it.
 - Machine: up to 10 teas synced to the machine (only on request), machine name, language
   (French, English) and units, clock.
 - No machine firmware updates: those remain with the official app.
@@ -35,6 +37,10 @@ The machine's Bluetooth protocol is implemented in `app/src/main/java/fr/theworm
 | Machine | Settings |
 |:---:|:---:|
 | <img src="docs/captures/machine.jpg" width="240" alt="Teas synced to the machine"> | <img src="docs/captures/reglages.jpg" width="240" alt="Machine and app settings"> |
+
+| Brew or schedule | Timer |
+|:---:|:---:|
+| <img src="docs/captures/minuteur-infuser.jpg" width="240" alt="Brew now or schedule the tea"> | <img src="docs/captures/minuteur-programmer.jpg" width="240" alt="Choosing the timer's start time"> |
 
 ## Build
 
