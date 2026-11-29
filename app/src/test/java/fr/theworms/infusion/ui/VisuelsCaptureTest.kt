@@ -1,5 +1,13 @@
 package fr.theworms.infusion.ui
 
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onAllNodesWithText
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -154,33 +162,34 @@ class VisuelsCaptureTest {
         val now = System.currentTimeMillis()
         var current by mutableIntStateOf(0)
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<fr.theworms.infusion.InfusionApp>()
-        // Thés ajoutés après le premier dessin : la base (fil à part) démarrerait sinon le moteur natif hors du fil
-        // principal, et le processus s'arrête (« Class not found: java/nio/… »).
-        var lastTea = 0L
+        // Bluetooth autorisé : l'onglet Machine propose d'associer la machine (et pas d'autoriser le Bluetooth).
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(*fr.theworms.infusion.ble.BleTransport.REQUIRED_PERMISSIONS)
         // La base SQLite ouverte ici, sur le fil principal : son premier appel natif depuis un fil de Room arrêterait le
-        // processus (« Class not found: java/nio/… »).
+        // processus (« Class not found: java/nio/… »). Les thés sont ajoutés après le premier dessin, pour la même raison.
         app.container.database.openHelper.writableDatabase
-        val connectee = MachineState(name = "Maker One", address = "AA:BB:CC:DD:EE:FF", connection = MachineState.Connection.CONNECTED, status = 1, subStatus = 0)
+        // Même chose pour le moteur graphique natif : sa première lecture de tampon (java.nio) et son premier décodage
+        // d'image se font ici, sur le fil principal, avant que les photos ne se décodent sur un autre fil.
+        compose.runOnUiThread {
+            Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
+            File(System.getProperty("user.home"), "work/tea-db-ref/docs/assets/photos/catalogue/green-gunpowder.webp")
+                .takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
+        }
+        var lastTea = 0L
+        val connectee = MachineState(name = "Maker One", address = "AA:BB:CC:DD:EE:FF", connection = MachineState.Connection.CONNECTED, status = 1, subStatus = 0, firmware = "011126-3")
         val stills = listOf<Pair<String, @Composable () -> Unit>>(
             "minuteur-infuser" to { ManualBrewScreen(connected = true) },
             "minuteur-programmer" to {
                 Box(Modifier.fillMaxSize().background(Infusion.colors.card)) {
-                    TimerSheetContent("Sencha", 80, 250, 90, dose = "4,5 g de thé", onConfirm = { _, _ -> })
+                    TimerSheetContent("Gunpowder", 85, 250, 120, dose = "3 g de thé", onConfirm = { _, _ -> })
                 }
             },
             "accueil-minuteur" to {
                 Box(Modifier.onGloballyPositioned { blocBounds = it.boundsInWindow() }.padding(18.dp)) {
                     Bloc(
                         stringResource(R.string.home_connected, MachineTexts.status(MachineTexts.ALARM_TIMER).asString()),
-                        timer = ScheduledBrew("Sencha", 80, 250, 90, 1L, 7, 0, TimerPlan.startAt(now, 7, 0)), clock = now,
+                        timer = ScheduledBrew("Gunpowder", 85, 250, 120, 1L, 7, 0, TimerPlan.startAt(now, 7, 0)), clock = now,
                     )
                 }
-            },
-            // En dernier : les photos des favoris se décodent hors du fil principal, ce que le moteur graphique de test
-            // n'accepte qu'une fois démarré sur ce fil (sinon, arrêt du processus : « Class not found: java/nio/… »).
-            // L'accueil de l'app entière : la machine connectée, « Refaire », les favoris avec leurs photos.
-            "accueil" to {
-                InfusionAppUi(app.container, fr.theworms.infusion.data.AppSettings(theme = ThemeMode.LIGHT, accent = Accent.SAUGE, navDisplay = NavDisplay.ICONS, lastTeaId = lastTea))
             },
             "accueil-mise-a-jour" to {
                 Box(Modifier.onGloballyPositioned { blocBounds = it.boundsInWindow() }.padding(18.dp)) {
@@ -191,6 +200,20 @@ class VisuelsCaptureTest {
                     )
                 }
             },
+            // Réglage refusé par la machine : la fenêtre d'infusion propose « Modifier le thé ».
+            "infusion-refusee" to {
+                BrewOverlay(
+                    session = BrewSession(
+                        "Gunpowder", 85, 250, 120, teaId = 1L, commandSent = true, finished = true,
+                        problem = fr.theworms.infusion.ble.BrewProblem.REFUSED, error = fr.theworms.infusion.text.text(R.string.brew_refused),
+                    ),
+                    machine = connectee, onStop = {}, onRetry = {}, onEdit = {}, onClose = {},
+                )
+            },
+            // En dernier, l'app entière (les photos des thés se décodent hors du fil principal).
+            "accueil" to {
+                InfusionAppUi(app.container, fr.theworms.infusion.data.AppSettings(theme = ThemeMode.LIGHT, accent = Accent.SAUGE, navDisplay = NavDisplay.ICONS, lastTeaId = lastTea))
+            },
         )
         compose.setContent {
             InfusionTheme(theme = ThemeMode.LIGHT, accent = Accent.SAUGE, navDisplay = NavDisplay.ICONS) {
@@ -199,47 +222,122 @@ class VisuelsCaptureTest {
         }
         compose.waitForIdle()
         save(shot(bloc = false), File(out, "${stills[0].first}.png"))
-        // L'icône de l'app (icône adaptative), ronde comme sur l'écran du téléphone, pour l'en-tête du README.
-        compose.runOnUiThread {
-            val icon = requireNotNull(app.getDrawable(R.mipmap.ic_launcher))
-            val bmp = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888)
-            val canvas = android.graphics.Canvas(bmp)
-            canvas.clipPath(android.graphics.Path().apply { addCircle(216f, 216f, 216f, android.graphics.Path.Direction.CW) })
-            icon.setBounds(0, 0, 432, 432)
-            icon.draw(canvas)
-            save(bmp, File(out, "icone.png"))
-        }
-        lastTea = favoris(app)
+        icones(app)
+        lastTea = theDeThib(app)
         stills.forEachIndexed { index, (name, _) ->
             current = index
             compose.waitForIdle()
-            if (name == "accueil") {
-                // La base et la lecture des réglages sont passées : la machine est montrée connectée, puis l'écran relu.
-                Thread.sleep(300)
-                app.container.machine.showForCapture(connectee)
-                compose.waitForIdle()
-                Thread.sleep(300)
-                compose.waitForIdle()
-            }
-            save(shot(bloc = name != "accueil" && name.startsWith("accueil")), File(out, "$name.png"))
+            if (name == "accueil") montrer(app, connectee)
+            save(shot(bloc = name.startsWith("accueil-")), File(out, "$name.png"))
+        }
+        // L'app entière, parcourue comme par un utilisateur.
+        // La pastille de l'en-tête dans ses états (découpée ensuite).
+        val bluetoothOff = MachineState(name = "Maker One", address = "AA:BB:CC:DD:EE:FF", connection = MachineState.Connection.OFFLINE)
+        listOf(
+            "pastille-connectee" to connectee,
+            "pastille-connexion" to connectee.copy(connection = MachineState.Connection.CONNECTING, status = null, subStatus = null),
+            // Bluetooth du téléphone coupé (c'est ce que voit l'environnement de test, sans Bluetooth).
+            "pastille-bluetooth-coupe" to bluetoothOff,
+        ).forEach { (name, state) -> montrer(app, state); save(shot(bloc = false), File(out, "$name.png")) }
+        montrer(app, connectee)
+        // L'onglet Infuser (réglages à la main), machine connectée.
+        onglet(R.string.tab_brew); save(shot(bloc = false), File(out, "app-infuser.png"))
+        onglet(R.string.tab_home)
+        // Fiche d'un thé (depuis les favoris de l'accueil), liste des thés, modification d'un thé.
+        compose.onAllNodesWithText("Gunpowder")[0].performClick(); compose.waitForIdle(); Thread.sleep(300); compose.waitForIdle()
+        save(shot(bloc = false), File(out, "app-fiche.png"))
+        retour(); onglet(R.string.tab_teas); save(shot(bloc = false), File(out, "app-thes.png"))
+        compose.onAllNodesWithText("Gunpowder")[0].performClick(); compose.waitForIdle(); Thread.sleep(300); compose.waitForIdle()
+        save(shot(bloc = false), File(out, "app-modifier.png"))
+        // Onglet Machine : la machine et ses thés, puis ses réglages et les options de l'app.
+        retour(); onglet(R.string.tab_machine); save(shot(bloc = false), File(out, "app-machine.png"))
+        // Défiler jusqu'à un titre plus bas amène le précédent en haut de l'écran.
+        compose.onNodeWithText(app.getString(R.string.options_title)).performScrollTo(); compose.waitForIdle()
+        save(shot(bloc = false), File(out, "app-reglages.png"))
+        compose.onNodeWithText(app.getString(R.string.updates_title)).performScrollTo(); compose.waitForIdle()
+        save(shot(bloc = false), File(out, "app-options.png"))
+        // « Infuser » grisé, machine hors de portée : la raison sous le bouton.
+        montrer(app, bluetoothOff); onglet(R.string.tab_brew); save(shot(bloc = false), File(out, "app-infuser-grise.png"))
+        // Pas encore de machine : l'onglet Machine invite à l'associer.
+        montrer(app, MachineState()); onglet(R.string.tab_machine)
+        // Remonté en haut de l'onglet (il garde sa position d'avant) : la carte « Associer la machine ».
+        compose.onAllNodes(hasScrollAction())[0].performTouchInput { repeat(4) { swipeDown() } }; compose.waitForIdle()
+        save(shot(bloc = false), File(out, "app-a-associer.png"))
+    }
+
+    /** L'état de machine montré par l'app, l'écran relu. */
+    private fun montrer(app: fr.theworms.infusion.InfusionApp, state: MachineState) {
+        Thread.sleep(200)
+        compose.waitForIdle()
+        app.container.machine.showForCapture(state)
+        compose.waitForIdle()
+        Thread.sleep(200)
+        compose.waitForIdle()
+    }
+
+    /** Retour arrière (la fiche et la modification d'un thé n'ont pas la barre des onglets). */
+    private fun retour() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle(); Thread.sleep(300); compose.waitForIdle()
+    }
+
+    /** Un appui sur un onglet du bas (nommé pour le lecteur d'écran), puis l'écran relu. */
+    private fun onglet(label: Int) {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<fr.theworms.infusion.InfusionApp>()
+        compose.onNodeWithContentDescription(app.getString(label)).performClick()
+        compose.waitForIdle(); Thread.sleep(300); compose.waitForIdle()
+    }
+
+    /** Les icônes de l'app, dans la couleur de l'accent (repères du wiki) ; l'icône de l'app, ronde, pour le README. */
+    private fun icones(app: fr.theworms.infusion.InfusionApp) = compose.runOnUiThread {
+        val icon = requireNotNull(app.getDrawable(R.mipmap.ic_launcher))
+        val bmp = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        canvas.clipPath(android.graphics.Path().apply { addCircle(216f, 216f, 216f, android.graphics.Path.Direction.CW) })
+        icon.setBounds(0, 0, 432, 432)
+        icon.draw(canvas)
+        save(bmp, File(out, "icone.png"))
+        val dir = File(out, "icones").apply { mkdirs() }
+        listOf(
+            "feuille" to R.drawable.ic_leaf, "tasse" to R.drawable.ic_cup, "horloge" to R.drawable.ic_clock, "machine" to R.drawable.ic_machine,
+            "goutte" to R.drawable.ic_drop, "telecharger" to R.drawable.ic_download, "bluetooth" to R.drawable.ic_bluetooth, "reglages" to R.drawable.ic_sliders,
+            "alerte" to R.drawable.ic_warn, "synchro" to R.drawable.ic_sync, "photo" to R.drawable.ic_photo, "temperature" to R.drawable.ic_temp,
+            "lecture" to R.drawable.ic_play, "recherche" to R.drawable.ic_search, "nuage" to R.drawable.ic_cloud, "crayon" to R.drawable.ic_pen,
+        ).forEach { (name, id) ->
+            val d = requireNotNull(app.getDrawable(id)).mutate()
+            d.setTint(0xFF5B7A45.toInt())
+            val b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            d.setBounds(8, 8, 88, 88)
+            d.draw(android.graphics.Canvas(b))
+            save(b, File(dir, "$name.png"))
         }
     }
 
-    /** Quatre favoris avec les photos de la base (copie locale de tea-db, si elle est là) ; rend l'id du dernier thé. */
-    private fun favoris(app: fr.theworms.infusion.InfusionApp): Long {
+    /**
+     * Les thés de la capture, avec les photos de Thib publiées dans la Théothèque (CC BY 4.0) : la copie locale de
+     * tea-db (si elle est là). Rend l'id du dernier thé infusé (« Refaire »).
+     */
+    private fun theDeThib(app: fr.theworms.infusion.InfusionApp): Long {
         val dao = app.container.database.teas()
         fun photo(id: String) = File(System.getProperty("user.home"), "work/tea-db-ref/docs/assets/photos/catalogue/$id.webp").takeIf { it.exists() }
             ?.let { src -> File(app.filesDir, "photos/$id.webp").also { it.parentFile?.mkdirs(); src.copyTo(it, overwrite = true) }.path }
         return kotlinx.coroutines.runBlocking {
             listOf(
-                Tea(name = "Darjeeling Autumnal", type = TeaType.BLACK, temperature = 90, waterMl = 250, steepSeconds = 180, favorite = true,
-                    photoPath = photo("black-darjeeling-autumnal"), catalogId = "black-darjeeling-autumnal"),
-                Tea(name = "Sencha", type = TeaType.GREEN, temperature = 80, waterMl = 250, steepSeconds = 90, favorite = true,
-                    photoPath = photo("green-sencha"), catalogId = "green-sencha"),
-                Tea(name = "Earl Grey", type = TeaType.BLACK, temperature = 95, waterMl = 250, steepSeconds = 240, favorite = true,
-                    photoPath = photo("black-earl-grey"), catalogId = "black-earl-grey"),
-                Tea(name = "Rooibos orange", type = TeaType.HERBAL, temperature = 100, waterMl = 300, steepSeconds = 360, favorite = true,
-                    photoPath = photo("herbal-rooibos-orange"), catalogId = "herbal-rooibos-orange"),
+                Tea(name = "Dian Hong", type = TeaType.BLACK, origin = "Chine (Yunnan)", temperature = 100, waterMl = 250, steepSeconds = 240, favorite = true,
+                    photoPath = photo("black-dian-hong"), catalogId = "black-dian-hong", onMachine = true, machineSlot = 1, synced = true,
+                    notes = "3 g de thé pour 250 ml. Thé noir du Yunnan, à grandes feuilles et nombreux bourgeons dorés. Liqueur rouge orangé, douce et ronde, aux notes de malt, de miel et de patate douce, très peu amère."),
+                Tea(name = "Gunpowder", type = TeaType.GREEN, origin = "Chine (Zhejiang)", temperature = 85, waterMl = 250, steepSeconds = 120, favorite = true,
+                    photoPath = photo("green-gunpowder"), catalogId = "green-gunpowder", onMachine = true, machineSlot = 2, synced = true,
+                    notes = "3 g de thé pour 250 ml. Thé vert roulé en petites billes serrées qui s'ouvrent à l'infusion. Tasse corsée et légèrement fumée ; c'est la base du thé à la menthe marocain."),
+                Tea(name = "Thé noir chai", type = TeaType.BLACK, origin = "Inde", temperature = 95, waterMl = 250, steepSeconds = 210, favorite = true,
+                    photoPath = photo("black-the-noir-chai"), catalogId = "black-the-noir-chai",
+                    notes = "3 g de thé pour 250 ml. Thé noir corsé mélangé à des épices (cardamome, cannelle, gingembre, clou de girofle, poivre)."),
+                Tea(name = "Maté citron", type = TeaType.HERBAL, origin = "Amérique du Sud", temperature = 80, waterMl = 250, steepSeconds = 300, favorite = true,
+                    photoPath = photo("herbal-mate-citron"), catalogId = "herbal-mate-citron",
+                    notes = "3,5 g pour 250 ml. Maté aromatisé au citron. Infusion végétale et vive, qui contient de la théine."),
+                Tea(name = "Thé vert au litchi", type = TeaType.GREEN, temperature = 80, waterMl = 250, steepSeconds = 180,
+                    photoPath = photo("green-the-vert-au-litchi"), catalogId = "green-the-vert-au-litchi", onMachine = true, machineSlot = 3, synced = false,
+                    notes = "3,5 g de thé pour 250 ml. Thé vert aromatisé au litchi. Tasse fruitée et florale, douce."),
             ).map { dao.insert(it) }[1]
         }
     }

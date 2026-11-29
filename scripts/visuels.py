@@ -75,6 +75,32 @@ gif(frames('accueil-infusion', bloc=True), f'{ANIM}/accueil-infusion.gif', 480)
 for n in sorted(os.listdir(SRC)):
     if n.startswith('demande-') and os.path.isdir(f'{SRC}/{n}'):
         gif(frames(n, bloc=True), f'{ANIM}/{n}.gif', 480)
+# Écrans de l'app entière, parcourue comme par un utilisateur (en-tête et onglets compris).
+for n in ('app-infuser', 'app-fiche', 'app-thes', 'app-modifier', 'app-machine', 'app-reglages', 'app-options'):
+    jpg(Image.open(f'{SRC}/{n}.png').convert('RGB'), f'{CAPT}/{n}.jpg', 591)
+jpg(Image.open(f'{SRC}/infusion-refusee.png').convert('RGB'), f'{CAPT}/infusion-refusee.jpg', 300)
+# Détails découpés : « Infuser » grisé et sa raison ; la carte pour associer la machine ; les boutons Infuser et Programmer.
+jpg(Image.open(f'{SRC}/app-infuser-grise.png').convert('RGB').crop((0, 920, 618, 1285)), f'{CAPT}/infuser-grise.jpg', 480)
+jpg(Image.open(f'{SRC}/app-a-associer.png').convert('RGB').crop((0, 0, 618, 300)), f'{CAPT}/a-associer.jpg', 480)
+jpg(Image.open(f'{SRC}/minuteur-infuser.png').convert('RGB').crop((0, 820, 618, 1030)), f'{CAPT}/infuser-programmer.jpg', 480)
+# La pastille de connexion dans ses états, côte à côte (chacune découpée à sa largeur).
+def pastille(name):
+    im = Image.open(f'{SRC}/{name}.png').convert('RGB').crop((330, 12, 612, 92))
+    bg = im.getpixel((2, 2)); px = im.load()
+    xs = [x for x in range(im.width) for y in range(0, im.height, 3) if sum(abs(a - b) for a, b in zip(px[x, y], bg)) > 30]
+    return im.crop((max(0, min(xs) - 8), 0, min(im.width, max(xs) + 8), im.height)), bg
+pills = [pastille(n) for n in ('pastille-connectee', 'pastille-connexion', 'pastille-bluetooth-coupe')]
+bande = Image.new('RGB', (sum(p.width for p, _ in pills) + 24 * 4, pills[0][0].height + 24), pills[0][1])
+x = 24
+for p, _ in pills:
+    bande.paste(p, (x, 12)); x += p.width + 24
+bande.save(f'{CAPT}/pastilles.png', optimize=True)
+print(f'{CAPT}/pastilles.png {bande.width}×{bande.height}')
+# Les icônes de l'app, repères du wiki.
+os.makedirs('docs/icones', exist_ok=True)
+for f in sorted(os.listdir(f'{SRC}/icones')):
+    Image.open(f'{SRC}/icones/{f}').convert('RGBA').resize((48, 48), Image.LANCZOS).save(f'docs/icones/{f}', optimize=True)
+print('docs/icones :', len(os.listdir('docs/icones')), 'icônes')
 # L'icône de l'app (PNG transparent, pour l'en-tête du README).
 Image.open(f'{SRC}/icone.png').convert('RGBA').resize((192, 192), Image.LANCZOS).save(f'{CAPT}/icone.png', optimize=True)
 print(f'{CAPT}/icone.png 192×192')
@@ -82,5 +108,4 @@ print(f'{CAPT}/icone.png 192×192')
 jpg(Image.open(f'{SRC}/accueil.png').convert('RGB'), f'{CAPT}/accueil.jpg', 591)
 jpg(trim_bottom(Image.open(f'{SRC}/accueil-mise-a-jour.png').convert('RGB'), margin=54), f'{CAPT}/accueil-mise-a-jour.jpg', 480)
 jpg(trim_bottom(Image.open(f'{SRC}/accueil-minuteur.png').convert('RGB'), margin=54), f'{CAPT}/accueil-minuteur.jpg', 480)
-jpg(trim_bottom(Image.open(f'{SRC}/minuteur-infuser.png').convert('RGB')), f'{CAPT}/minuteur-infuser.jpg', 591)
 jpg(trim_bottom(Image.open(f'{SRC}/minuteur-programmer.png').convert('RGB')), f'{CAPT}/minuteur-programmer.jpg', 591)
