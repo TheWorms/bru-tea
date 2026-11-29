@@ -53,6 +53,10 @@ interface TeaDao {
     suspend fun setMachineSync(id: Long, synced: Boolean, slot: Int, name: String, temperature: Int, waterMl: Int, steepSeconds: Int)
 
     /** Thés dont la photo vient (ou peut venir) de la base de thés : ceux que « Vérifier » regarde. */
+    /** Autre machine associée : elle n'a reçu aucun des thés, tous sont « à synchroniser ». */
+    @Query("UPDATE teas SET synced = 0 WHERE on_machine = 1")
+    suspend fun forgetMachineSync()
+
     @Query("SELECT * FROM teas WHERE catalog_id IS NOT NULL AND photo_path IS NOT NULL AND photo_source IS NOT NULL")
     suspend fun withCatalogPhoto(): List<Tea>
 

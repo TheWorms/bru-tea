@@ -1,5 +1,7 @@
 package fr.theworms.infusion.ui.brew
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.Composable
 import fr.theworms.infusion.ble.BrewPhase
 import fr.theworms.infusion.ble.BrewSession
 import fr.theworms.infusion.ble.AlertMotion
@@ -73,13 +75,21 @@ object BrewTimeline {
                 val guess = minOf(FILL_GUESS_MS, steepMs * 3 / 10)
                 val elapsed = now - s.steepStartedAt
                 when {
-                    now >= end -> serving()
+                    // Le service ne se devine pas : la machine qui se tait infuse peut-être encore (son remplissage
+                    // a pu durer plus que l'estimation). L'image reste en fin d'infusion jusqu'à ce qu'elle parle.
+                    now >= end -> BrewVisual(BrewStage.STEEP, 1f, 1f, 0f, readyAt)
                     elapsed < guess -> BrewVisual(BrewStage.FILL, frac(elapsed, guess), 0f, 0f, readyAt)
                     else -> BrewVisual(BrewStage.STEEP, 1f, frac(elapsed - guess, steepMs - guess), 0f, readyAt)
                 }
             }
         }
     }
+
+    /**
+     * L'image ne recule jamais pendant une session : quand la machine annonce le vrai début de l'infusion après
+     * l'estimation, ou s'arrête en route, la dernière image montrée reste jusqu'à ce que la nouvelle la dépasse.
+     */
+    fun hold(shown: BrewVisual?, next: BrewVisual): BrewVisual = if (shown != null && ring(next) < ring(shown)) shown else next
 
     /** Anneau de progression : 5 % à l'envoi, 25 % au remplissage, 85 % à la fin de l'infusion, plein au thé prêt. */
     fun ring(v: BrewVisual): Float = when (v.stage) {
@@ -97,6 +107,13 @@ object BrewTimeline {
         } else null
 
     private fun frac(part: Long, whole: Long): Float = if (whole <= 0) 1f else (part.toFloat() / whole).coerceIn(0f, 1f)
+}
+
+/** L'image de l'infusion à cet instant, sans jamais reculer (voir BrewTimeline.hold), retenue le temps de la session. */
+@Composable
+fun rememberBrewVisual(s: BrewSession, now: Long): BrewVisual {
+    val shown = remember(s.id) { arrayOfNulls<BrewVisual>(1) }
+    return BrewTimeline.hold(shown[0], BrewTimeline.of(s, now)).also { shown[0] = it }
 }
 
 /** Lignes de la fiche du thé qui défilent pendant l'attente : ses phrases, ni trop courtes ni trop longues, quatre au plus. */

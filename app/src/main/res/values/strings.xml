@@ -407,6 +407,11 @@
     <string name="home_brew_machine_title">Infusion sur la machine</string>
     <string name="home_brew_machine_sub">Lancée depuis %1$s · durée inconnue</string>
     <string name="home_state_ready">thé prêt</string>
+    <string name="brew_stop_confirmed">Infusion arrêtée : la machine s’est bien arrêtée.</string>
+    <string name="brew_stop_still">La machine a accepté l’arrêt mais infuse encore. Si elle ne s’arrête pas d’elle-même, arrête-la sur la machine.</string>
+    <string name="brew_machine_op_busy">Un envoi à la machine est en cours (onglet Machine) : réessaie quand il est fini.</string>
+    <string name="brew_retry_enjoy">La machine affiche « bonne dégustation » : ce thé est peut-être déjà servi. Rien n’a été renvoyé ; réessaie quand la machine est revenue à l’accueil.</string>
+    <string name="machine_firmware_old">%1$s · ancien : mets-le à jour avec l’app officielle de BRU (Réglages), certaines fonctions en ont besoin</string>
     <plurals name="pair_found">
         <item quantity="one">%d machine trouvée</item>
         <item quantity="other">%d machines trouvées</item>

@@ -1,5 +1,6 @@
 package fr.theworms.infusion.ui.brew
 
+import androidx.compose.ui.semantics.Role
 import android.text.format.DateFormat
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -151,10 +152,9 @@ fun BrewOverlay(
 
     val phases = listOf(BrewPhase.SENDING, BrewPhase.FILLING, BrewPhase.STEEPING, BrewPhase.SERVING, BrewPhase.DONE)
     // Ce que montre l'animation : l'étape dite par la machine, ou estimée au décompte quand elle se tait.
-    val vis = BrewTimeline.of(session, now)
-    val current = if (session.finished && session.phase != BrewPhase.DONE) {
-        if (session.phase == BrewPhase.CUP) BrewPhase.SENDING else session.phase
-    } else vis.stage.phase
+    val vis = rememberBrewVisual(session, now)
+    // Arrêtée ou en erreur : les étapes restent sur celle que montrait l'image (et pas sur la dernière dite par la machine).
+    val current = vis.stage.phase
     // La machine se tait en infusant : décompte local depuis l'acceptation, recalé quand l'infusion commence.
     val remaining = BrewTimeline.remaining(session, now)
     val progress = BrewTimeline.ring(vis)
@@ -190,7 +190,7 @@ fun BrewOverlay(
                         val label = stringResource(R.string.overlay_minimize)
                         Box(
                             Modifier.size(48.dp).clip(CircleShape).border(1.5.dp, c.onDeep.copy(alpha = 0.28f), CircleShape)
-                                .clickable(onClickLabel = label, onClick = onMinimize).semantics { contentDescription = label },
+                                .clickable(role = Role.Button, onClick = onMinimize).semantics { contentDescription = label },
                             contentAlignment = Alignment.Center,
                         ) { Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = c.onDeep, modifier = Modifier.size(22.dp)) }
                     }
@@ -266,7 +266,8 @@ fun BrewOverlay(
                     }
                     val message = session.message
                     when {
-                        alert != null -> MachineAlertPanel(alert, showIcon = false)
+                        // L'icône animée est sous le nom pendant une demande ; une erreur ou la liaison perdue garde la sienne ici.
+                        alert != null -> MachineAlertPanel(alert, showIcon = !waiting)
                         ready -> Note(stringResource(R.string.overlay_relaunch_hint))
                         relaunchFailed -> Note(error.asString())
                         message != null -> Note(message.asString())
@@ -372,7 +373,7 @@ private fun OverlayButton(label: String, filled: Boolean, modifier: Modifier, en
     Box(
         modifier.height(56.dp).alpha(if (enabled) 1f else 0.4f).clip(shape)
             .then(if (filled) Modifier.background(c.accent) else Modifier.border(1.5.dp, c.onDeep.copy(alpha = 0.28f), shape))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = if (filled) c.onAccent else c.onDeep)

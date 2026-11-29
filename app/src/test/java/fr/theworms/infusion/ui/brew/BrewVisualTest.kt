@@ -30,11 +30,12 @@ class BrewVisualTest {
         assertEquals(0L, v.readyAt)
     }
 
-    @Test fun `machine muette, remplissage estimé, puis infusion jusqu'à la fin du décompte, puis service`() {
+    @Test fun `machine muette, remplissage estimé, puis infusion jusqu'à la fin du décompte, où l'image attend qu'elle parle`() {
         val s = session()
         BrewTimeline.of(s, t0 + 10_000).let { assertEquals(BrewStage.FILL, it.stage); assertEquals(0.4f, it.fill, 1e-3f) }
         BrewTimeline.of(s, t0 + 40_000).let { assertEquals(BrewStage.STEEP, it.stage); assertEquals(15f / 95f, it.steep, 1e-3f) }
-        BrewTimeline.of(s, t0 + 130_000).let { assertEquals(BrewStage.SERVE, it.stage); assertEquals(0.4f, it.serve, 1e-3f) }
+        // Le service ne se devine pas : la machine qui se tait peut encore infuser.
+        BrewTimeline.of(s, t0 + 130_000).let { assertEquals(BrewStage.STEEP, it.stage); assertEquals(1f, it.steep, 1e-3f) }
         assertEquals(t0 + 120_000 + BrewTimeline.SERVE_MS, BrewTimeline.of(s, t0 + 40_000).readyAt)
     }
 
@@ -67,6 +68,19 @@ class BrewVisualTest {
         assertEquals(0.05f, values.first(), 1e-3f)
         assertTrue(values.zipWithNext().all { (a, b) -> b >= a - 1e-4f })
         assertEquals(1f, BrewTimeline.ring(BrewTimeline.of(session(phase = BrewPhase.DONE, finished = true), t0)))
+    }
+
+    @Test fun `l'image ne recule pas quand la machine annonce le vrai début après l'estimation, ni quand on l'arrête`() {
+        val silent = session(steep = 20)
+        val shown = BrewTimeline.of(silent, t0 + 20_000)
+        // 25 s après l'acceptation, la machine dit enfin « infusion » : le décompte repart de là, l'image attend.
+        val told = session(phase = BrewPhase.STEEPING, steep = 20, startedAt = t0 + 25_000)
+        assertEquals(shown, BrewTimeline.hold(shown, BrewTimeline.of(told, t0 + 26_000)))
+        // Elle la dépasse ensuite : l'image repart.
+        BrewTimeline.hold(shown, BrewTimeline.of(told, t0 + 50_000)).let { assertEquals(BrewStage.SERVE, it.stage) }
+        // Arrêtée en pleine infusion estimée : l'image reste où elle était (et pas au remplissage, dernière étape dite).
+        val steeping = BrewTimeline.of(session(), t0 + 90_000)
+        assertEquals(steeping, BrewTimeline.hold(steeping, BrewTimeline.of(session(finished = true, problem = BrewProblem.STOPPED), t0 + 91_000)))
     }
 
     @Test fun `décompte, comme avant, depuis l'acceptation, rien une fois servi ou fini`() {

@@ -1,5 +1,6 @@
 package fr.theworms.infusion.ui
 
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.flow.flowOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.heightIn
@@ -117,6 +118,10 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
     // « Réduire » : la fenêtre de cette infusion (par son identifiant) laisse place à l'accueil, qui la montre en bandeau.
     var minimizedBrew by rememberSaveable { mutableLongStateOf(0L) }
     val overlayShown = brew != null && brew?.id != minimizedBrew
+    // Plus de session (fermée, ou app relancée : les identifiants repartent de 1) : rien n'est plus réduit.
+    LaunchedEffect(brew == null) { if (brew == null) minimizedBrew = 0L }
+    // Une infusion réduite qui échoue ou est arrêtée rouvre sa fenêtre : l'erreur, « Réessayer », « Fermer ».
+    LaunchedEffect(brew?.id, brew?.problem) { val b = brew; if (b != null && b.problem != null && b.id == minimizedBrew) minimizedBrew = 0L }
     val brewTea by remember(brew?.teaId) { brew?.teaId?.let { container.database.teas().observe(it) } ?: flowOf(null) }.collectAsStateWithLifecycle(initialValue = null)
     var permissionTick by remember { mutableIntStateOf(0) }
     val activity = LocalActivity.current
@@ -158,7 +163,14 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
     val startBrew: (suspend () -> UiText?) -> Unit = start@{ block ->
         // Une infusion finie, fenêtre réduite, ne bloque pas la suivante : elle est fermée d'abord.
         val previous = container.machine.brew.value
-        if (previous != null) { if (previous.finished && previous.id == minimizedBrew) container.machine.closeBrew() else return@start }
+        if (previous != null) {
+            when {
+                previous.finished && previous.id == minimizedBrew -> container.machine.closeBrew()
+                // Une infusion réduite tourne encore : sa fenêtre revient, au lieu d'un appui sans effet.
+                previous.id == minimizedBrew -> { minimizedBrew = 0L; return@start }
+                else -> return@start
+            }
+        }
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -203,7 +215,7 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
                         container, lastTeaId = settings.lastTeaId, bluetoothOn = bluetoothOn,
                         onManual = { goTab(Tab.BREW) }, onManageFavorites = { goTab(Tab.TEAS) }, onOpenTea = { id -> e.go { nav.navigate("the/$id") } },
                         onRepeat = { tea -> startBrew { container.machine.brew(tea) } },
-                        brew = brew?.takeIf { !overlayShown }, onOpenBrew = { minimizedBrew = 0L },
+                        brew = brew?.takeIf { !overlayShown }, onOpenBrew = { minimizedBrew = 0L }, appBrew = brew != null,
                     )
                 }
                 composable(Tab.TEAS.route) { e -> TeasScreen(container, onEdit = { id -> e.go { nav.navigate("edition/$id") } }) }

@@ -1,5 +1,29 @@
 # Journal des versions
 
+## 0.1.24
+- Arrêt plus clair : 3 s après « Arrêter », l'app relit la machine et le dit : « la machine s'est bien arrêtée », ou,
+  si elle infuse encore, « arrête-la sur la machine ». Sans réponse, « Arrêt envoyé » reste (rien n'est affirmé).
+- Onglet Machine : un firmware antérieur au 29/06/2026 est signalé en orange (mise à jour par l'app BRU) ; certaines
+  fonctions de l'app (demi-pas d'eau, nom du thé sur l'écran) en dépendent.
+- Relecture complète du code, corrections :
+  - infusion réduite : le bandeau reste sous une demande de la machine (eau, couvercle) ; une infusion réduite qui
+    échoue ou est arrêtée rouvre sa fenêtre ; thé prêt, « Refaire » et « À la main » reviennent sous le bandeau ;
+    « Infuser » pendant une infusion réduite rouvre sa fenêtre ; plus d'infusion relancée réduite après un redémarrage
+    de l'app ;
+  - l'écran « bonne dégustation » de la machine n'est plus montré comme une infusion lancée sur la machine, ni pris
+    pour une infusion en cours par « Réessayer » ;
+  - l'image de l'infusion ne recule plus quand la machine annonce l'infusion après l'estimation, ni à l'arrêt ; le
+    service ne se devine plus quand la machine se tait ;
+  - une infusion ne se lance plus pendant une synchronisation (et l'inverse) : leurs réponses se mélangeaient ;
+  - une machine qui attend (eau, tasse) et répond n'est plus déclarée « infusion sans doute terminée » au bout de 5 min ;
+  - synchronisation : un échec au milieu ne cache plus les thés suivants sur la machine ;
+  - firmware ancien : l'eau affichée est celle versée (125 ml partent en 150 ml) ;
+  - autre machine associée : ses thés sont « à synchroniser », le firmware de l'ancienne est oublié ;
+  - une erreur de stockage pendant la connexion ne laisse plus « Connexion… » figé ;
+  - mise à jour : une coupure réseau pendant la vérification dit « hors ligne » et plus « mise à jour écartée » ;
+  - TalkBack : « Réduire », « Arrêter », « Fermer » et « Réessayer » sont annoncés comme des boutons ; les erreurs
+    de la fenêtre d'infusion gardent leur icône.
+
 ## 0.1.23
 - Infusion : dans l'anneau, la machine BRU s'anime : son écran s'allume à l'envoi, le réservoir baisse au remplissage, le thé
   coule dans la tasse au service et la vapeur monte quand il est prêt. Pendant l'infusion, on plonge dans la chambre :

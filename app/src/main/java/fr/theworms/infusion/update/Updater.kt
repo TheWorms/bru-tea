@@ -268,9 +268,9 @@ class Updater(
         _status.update { it.copy(installing = false, error = message, failure = short) }
     }
 
-    private fun fetchText(url: String): String? = runCatching {
+    /** Texte court publié, ou null si le serveur ne l'a pas ; une coupure réseau remonte (« hors ligne », pas « écartée »). */
+    private fun fetchText(url: String): String? =
         http.newCall(Request.Builder().url(url).build()).execute().use { if (it.isSuccessful) it.body?.string()?.take(512) else null }
-    }.getOrNull()
 
     companion object {
         private const val CONFIRMATION_GRACE_MS = 60_000L

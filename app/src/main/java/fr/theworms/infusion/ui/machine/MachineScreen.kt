@@ -65,6 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
@@ -302,7 +303,9 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
 
         SectionTitle(stringResource(R.string.machine_section_care))
         Card {
-            SettingRow(R.drawable.ic_download, stringResource(R.string.machine_firmware_title), stringResource(R.string.machine_firmware_detail, state.firmware ?: stringResource(R.string.machine_version_unknown)))
+            // Firmware ancien : signalé en orange (la mise à jour se fait avec l'app BRU, jamais avec Infusion).
+            if (state.firmwareOutdated) SettingRow(R.drawable.ic_download, stringResource(R.string.machine_firmware_title), stringResource(R.string.machine_firmware_old, state.firmware.orEmpty()), detailColor = c.heatInk)
+            else SettingRow(R.drawable.ic_download, stringResource(R.string.machine_firmware_title), stringResource(R.string.machine_firmware_detail, state.firmware ?: stringResource(R.string.machine_version_unknown)))
         }
 
         if (confirmSync) {
@@ -528,7 +531,7 @@ private fun ToggleRow(title: String, detail: String, checked: Boolean, onChange:
 }
 
 @Composable
-private fun SettingRow(icon: Int, title: String, detail: String, trailing: @Composable (() -> Unit)? = null) {
+private fun SettingRow(icon: Int, title: String, detail: String, detailColor: Color? = null, trailing: @Composable (() -> Unit)? = null) {
     val c = Infusion.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
@@ -537,7 +540,7 @@ private fun SettingRow(icon: Int, title: String, detail: String, trailing: @Comp
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = c.ink)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = c.muted)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = detailColor ?: c.muted)
         }
         trailing?.invoke()
     }

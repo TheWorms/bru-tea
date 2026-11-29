@@ -221,6 +221,9 @@ object MakerOneProtocol {
         else (MachineLimits.roundWater50(w)) / 50 - 1
     }
 
+    /** Quantité d'eau (ml) d'un code : celle que la machine versera vraiment. */
+    fun waterMl(code: Int): Int = if (code >= 128) 75 + (code - 128) * 50 else (code + 1) * 50
+
     /** Index de durée (0..109) de la durée de la machine la plus proche. */
     fun timeCode(seconds: Int): Int = MachineLimits.steepIndex(seconds)
 

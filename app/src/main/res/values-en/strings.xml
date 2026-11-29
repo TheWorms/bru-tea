@@ -406,6 +406,11 @@
     <string name="home_brew_machine_title">Brewing on the machine</string>
     <string name="home_brew_machine_sub">Started from %1$s · duration unknown</string>
     <string name="home_state_ready">tea ready</string>
+    <string name="brew_stop_confirmed">Brew stopped: the machine has stopped.</string>
+    <string name="brew_stop_still">The machine accepted the stop but is still brewing. If it doesn’t stop by itself, stop it on the machine.</string>
+    <string name="brew_machine_op_busy">Something is being sent to the machine (Machine tab): try again when it’s done.</string>
+    <string name="brew_retry_enjoy">The machine shows “enjoy”: this tea may already be served. Nothing was sent again; try again once the machine is back on its home screen.</string>
+    <string name="machine_firmware_old">%1$s · out of date: update it with the official BRU app (Settings), some features need it</string>
     <plurals name="pair_found">
         <item quantity="one">%d machine found</item>
         <item quantity="other">%d machines found</item>

@@ -67,6 +67,9 @@ object MachineTexts {
      * Ce que la machine demande ou signale (sous-états 120 à 127, ou état d'avertissement, d'erreur,
      * de rappel du couvercle), à montrer à la place des boutons de l'accueil ; null s'il n'y a rien.
      */
+    /** La machine infuse ou sert : un arrêt n'a pas encore pris. */
+    fun isBrewing(status: Int?): Boolean = status == BREWING || status == DISPENSING
+
     fun alert(status: Int?, sub: Int?): MachineAlert? = when (sub) {
         124 -> MachineAlert(AlertKind.WATER, R.string.alert_water_title, R.string.alert_water_detail)
         122 -> MachineAlert(AlertKind.LID, R.string.alert_lid_close_title, R.string.alert_lid_close_detail, AlertMotion.LID_CLOSE)
