@@ -29,8 +29,8 @@ android {
         minSdk = 33
         targetSdk = 35
         // Bump CONJOINT : versionName ET versionCode.
-        versionCode = 23
-        versionName = "0.1.22"
+        versionCode = 24
+        versionName = "0.1.23"
     }
 
     signingConfigs {

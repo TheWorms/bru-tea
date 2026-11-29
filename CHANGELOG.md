@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 0.1.23
+- Infusion : dans l'anneau, Koala s'anime : son écran s'allume à l'envoi, le réservoir baisse au remplissage, le thé
+  coule dans la tasse au service et la vapeur monte quand il est prêt. Pendant l'infusion, on plonge dans la chambre :
+  les feuilles s'ouvrent, montent et redescendent avec l'eau chaude, qui prend la couleur du thé (thé noir, blanc, vert,
+  rooibos, et les autres). L'heure où le thé sera prêt s'affiche sous le décompte, et les lignes de la fiche du thé
+  défilent pendant l'attente.
+- « Réduire » revient à l'accueil sans arrêter l'infusion : le bloc de la machine la montre (étape, heure de fin,
+  décompte), un appui rouvre la fenêtre. Plus de halo derrière la machine pendant une infusion. Une infusion lancée sur
+  la machine est montrée aussi, sans décompte.
+- Demandes de la machine : l'icône s'anime sous le nom (la goutte tombe, le couvercle s'ouvre ou se ferme, la tasse
+  glisse…) et toute la pièce en cause se colore sur la machine ; le panneau clignote comme avant, bip et vibration
+  compris.
+
 ## 0.1.22
 - Base de thés : « Vérifier » met aussi à jour les photos venues de la base quand elles changent dans la théothèque
   (seulement celles qui ont changé : rien n'est retéléchargé sinon). Une photo de ta galerie n'est jamais remplacée.

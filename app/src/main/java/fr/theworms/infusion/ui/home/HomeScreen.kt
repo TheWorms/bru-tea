@@ -1,5 +1,28 @@
 package fr.theworms.infusion.ui.home
 
+import android.text.format.DateFormat
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import fr.theworms.infusion.ble.BrewSession
+import fr.theworms.infusion.domain.MachineLimits
+import fr.theworms.infusion.ui.anim.AnimatedMachine
+import fr.theworms.infusion.ui.anim.Display
+import fr.theworms.infusion.ui.anim.MachineLook
+import fr.theworms.infusion.ui.anim.MachinePart
+import fr.theworms.infusion.ui.anim.SteepDance
+import fr.theworms.infusion.ui.brew.BrewStage
+import fr.theworms.infusion.ui.brew.BrewTimeline
+import fr.theworms.infusion.ui.brew.BrewVisual
+import fr.theworms.infusion.ui.brew.SteepFamily
+import fr.theworms.infusion.ui.brew.machineLook
+import fr.theworms.infusion.ui.components.AlertUnderName
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import java.util.Date
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.draw.drawBehind
@@ -28,7 +51,6 @@ import fr.theworms.infusion.ui.theme.AlertWarn
 import fr.theworms.infusion.ui.components.MachineAlertPanel
 import fr.theworms.infusion.ui.update.rememberUpdateInstaller
 import fr.theworms.infusion.update.UpdateStatus
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -79,6 +101,8 @@ import fr.theworms.infusion.ui.theme.NavDisplay
 fun HomeScreen(
     container: AppContainer, lastTeaId: Long, bluetoothOn: Boolean = true,
     onManual: () -> Unit, onManageFavorites: () -> Unit, onOpenTea: (Long) -> Unit, onRepeat: (Tea) -> Unit,
+    /** Infusion en cours dont la fenêtre est réduite : le bloc de la machine la montre, un appui la rouvre. */
+    brew: BrewSession? = null, onOpenBrew: () -> Unit = {},
 ) {
     val update by container.updater.status.collectAsStateWithLifecycle()
     val install = rememberUpdateInstaller(container.updater, container.appScope)
@@ -87,6 +111,20 @@ fun HomeScreen(
     val lastTea by remember(lastTeaId) { container.database.teas().observe(lastTeaId) }.collectAsStateWithLifecycle(initialValue = null)
     val alert = if (machine.connected) MachineTexts.alert(machine.status, machine.subStatus) else null
     var confirmRepeat by remember { mutableStateOf(false) }
+    // Infusion en cours : son thé (famille pour le dessin), l'heure, et ce que montre la machine.
+    val brewTea by remember(brew?.teaId) { brew?.teaId?.let { container.database.teas().observe(it) } ?: flowOf(null) }.collectAsStateWithLifecycle(initialValue = null)
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(brew?.id, brew?.finished) { while (brew != null && !brew.finished) { now = System.currentTimeMillis(); delay(500) } }
+    val vis = brew?.let { BrewTimeline.of(it, now) }
+    val family = brew?.let { SteepFamily.of(brewTea?.type, it.name, brewTea?.catalogId) } ?: SteepFamily.AUTRES
+    // Lancée sur la machine (pas depuis l'app) : on la montre, sans décompte (l'app n'en connaît pas la durée).
+    val onMachine = brew == null && machine.connected && (machine.status == MachineTexts.BREWING || machine.status == MachineTexts.DISPENSING)
+    val offline = machine.connection == MachineState.Connection.OFFLINE
+    val look = when {
+        brew != null && vis != null -> machineLook(vis, brew.waterMl, alert, live = !brew.finished, offline = offline)
+        onMachine -> MachineLook(display = Display.ON, part = alert?.let { MachinePart.of(it.motion) })
+        else -> MachineLook(part = alert?.let { MachinePart.of(it.motion) }, offline = offline)
+    }
     // Le bloc machine et le titre à leur hauteur, les favoris dans ce qui reste (deux rangées d'au moins 150 dp). Si
     // l'écran est trop bas (paysage, grande police), toute la page défile au lieu d'écraser « Refaire » et les favoris.
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -107,6 +145,7 @@ fun HomeScreen(
                             when {
                                 alert?.error == true -> stringResource(R.string.home_state_error)
                                 alert != null -> stringResource(R.string.home_state_waiting)
+                                vis?.stage == BrewStage.DONE -> stringResource(R.string.home_state_ready)
                                 else -> MachineTexts.status(machine.status).asString()
                             },
                         )
@@ -114,6 +153,8 @@ fun HomeScreen(
                     hint = ConnectionTexts.homeHint(machine.connection, bluetoothOn, machine.problem)?.asString(),
                     connected = machine.connected, alert = alert, update = update, onUpdate = install,
                     lastTea = lastTea, onRepeat = { if (lastTea != null) confirmRepeat = true }, onManual = onManual,
+                    look = look, family = family, brewing = brew != null || onMachine,
+                    brew = brew, vis = vis, now = now, onOpenBrew = onOpenBrew, onMachine = onMachine,
                 )
                 SectionTitle(stringResource(R.string.home_favorites, favorites.size))
             }
@@ -182,6 +223,9 @@ private fun MachineBlock(
     hint: String?,
     connected: Boolean, alert: MachineAlert?, update: UpdateStatus, onUpdate: () -> Unit,
     lastTea: Tea?, onRepeat: () -> Unit, onManual: () -> Unit,
+    look: MachineLook = MachineLook(), family: SteepFamily = SteepFamily.AUTRES, brewing: Boolean = false,
+    /** Pendant une infusion, à la place de « Refaire » et « À la main » : son bandeau (ou celui d'une infusion lancée sur la machine). */
+    brew: BrewSession? = null, vis: BrewVisual? = null, now: Long = 0L, onOpenBrew: () -> Unit = {}, onMachine: Boolean = false,
 ) {
     val c = Infusion.colors
     val display = Infusion.navDisplay
@@ -199,9 +243,10 @@ private fun MachineBlock(
                 Spacer(Modifier.height(4.dp))
                 Text(machineName, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 32.sp), color = c.onDeep, maxLines = 2)
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (alert != null) BlinkingDot(alertColor)
-                    else Box(Modifier.size(9.dp).clip(CircleShape).background(if (connected) c.accent else c.heat))
+                // Une demande : son icône animée sous le nom, avec l'état ; sinon le point d'état.
+                if (alert != null) AlertUnderName(alert, stateLine, Modifier.padding(top = 2.dp))
+                else Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(if (connected) c.accent else c.heat))
                     Spacer(Modifier.width(8.dp))
                     Text(stateLine, style = MaterialTheme.typography.bodySmall, color = c.onDeepMuted)
                 }
@@ -212,12 +257,20 @@ private fun MachineBlock(
                 UpdatePill(update, onUpdate)
             }
             Box(Modifier.size(width = 104.dp, height = 124.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(104.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0x57F3F6F1), Color(0x298CA674), Color.Transparent))))
-                Image(painterResource(R.drawable.machine), contentDescription = stringResource(R.string.machine_image), modifier = Modifier.fillMaxSize())
+                // Le halo derrière la machine disparaît pendant une infusion (demande de Thib, 28/11).
+                if (!brewing) Box(Modifier.size(104.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0x57F3F6F1), Color(0x298CA674), Color.Transparent))))
+                AnimatedMachine(
+                    look, family, accent = c.accent, alertColor = alertColor, contentDescription = stringResource(R.string.machine_image),
+                    modifier = Modifier.fillMaxSize(), steamBlur = 1.dp,
+                )
             }
         }
         if (alert != null) {
-            MachineAlertPanel(alert)
+            MachineAlertPanel(alert, showIcon = false)
+        } else if (brew != null && vis != null) {
+            BrewStrip(brew, vis, family, now, onOpenBrew)
+        } else if (onMachine) {
+            MachineBrewStrip(machineName)
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Le nom du thé n'est plus sous la flèche : il est dans la confirmation (« Refaire « Sencha » ? »).
@@ -232,17 +285,6 @@ private fun MachineBlock(
             }
         }
     }
-}
-
-/**
- * Point d'état qui clignote pendant une demande de la machine. L'animation n'existe que là (sans demande, l'accueil
- * ne demande plus une image à chaque rafraîchissement de l'écran), et se lit au dessin, sans recomposer le bloc.
- */
-@Composable
-private fun BlinkingDot(color: Color) {
-    val blink = rememberInfiniteTransition(label = "alerte")
-    val pulse = blink.animateFloat(0f, 1f, infiniteRepeatable(tween(550, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulsation")
-    Box(Modifier.size(9.dp).drawBehind { drawCircle(color.copy(alpha = if (pulse.value > 0.5f) 0.2f else 1f)) })
 }
 
 /** Bouton « Mise à jour 0.1.7 » sous le nom de la machine : téléchargement, vérification, puis Android installe. */
@@ -322,5 +364,78 @@ private fun FavoritesTwoRows(favorites: List<Tea>, rowHeight: Dp, onOpen: (Tea) 
                 }
             }
         }
+    }
+}
+
+/**
+ * Infusion en cours, fenêtre réduite : la petite infusion (feuilles qui dansent), le thé, l'étape et l'heure de fin, le
+ * décompte ; dessous, les cinq étapes. Un appui rouvre la fenêtre d'infusion.
+ */
+@Composable
+private fun BrewStrip(session: BrewSession, vis: BrewVisual, family: SteepFamily, now: Long, onOpen: () -> Unit) {
+    val c = Infusion.colors
+    val label = stringResource(R.string.home_brew_open)
+    val timeFormat = DateFormat.getTimeFormat(LocalContext.current)
+    val remaining = BrewTimeline.remaining(session, now)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClickLabel = label, role = Role.Button, onClick = onOpen),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(18.dp)).background(c.onDeep.copy(alpha = 0.09f))
+                .padding(start = 10.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SteepDance(family, if (vis.stage >= BrewStage.SERVE) 1f else vis.steep, Modifier.size(46.dp).clip(CircleShape))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(session.name, style = MaterialTheme.typography.titleMedium, color = c.onDeep, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    when {
+                        vis.stage == BrewStage.DONE -> stringResource(R.string.home_brew_done)
+                        session.finished || vis.readyAt == 0L -> stringResource(vis.stage.phase.label)
+                        else -> stringResource(R.string.home_brew_sub, stringResource(vis.stage.phase.label), timeFormat.format(Date(vis.readyAt)))
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = c.onDeepMuted,
+                )
+            }
+            Text(
+                when {
+                    vis.stage == BrewStage.DONE -> "✓"
+                    remaining != null -> MachineLimits.steepLabel(remaining)
+                    else -> "…"
+                },
+                style = MaterialTheme.typography.headlineMedium, color = c.onDeep,
+            )
+            Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = c.onDeepMuted, modifier = Modifier.padding(start = 4.dp).size(18.dp).rotate(-90f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            BrewStage.entries.forEach { st ->
+                val fill = when {
+                    vis.stage == BrewStage.DONE || st < vis.stage -> 1f
+                    st == vis.stage -> when (st) { BrewStage.FILL -> vis.fill; BrewStage.STEEP -> vis.steep; BrewStage.SERVE -> vis.serve; else -> 0.5f }
+                    else -> 0f
+                }
+                Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(9.dp)).background(c.onDeep.copy(alpha = 0.14f))) {
+                    Box(Modifier.fillMaxWidth(fill).fillMaxHeight().background(if (st == vis.stage && vis.stage != BrewStage.DONE) c.heat else c.accent))
+                }
+            }
+        }
+    }
+}
+
+/** Infusion lancée depuis la machine : l'app la montre sans décompte, elle n'en connaît pas la durée. */
+@Composable
+private fun MachineBrewStrip(machineName: String) {
+    val c = Infusion.colors
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(18.dp)).background(c.onDeep.copy(alpha = 0.09f)).padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(stringResource(R.string.home_brew_machine_title), style = MaterialTheme.typography.titleMedium, color = c.onDeep)
+            Text(stringResource(R.string.home_brew_machine_sub, machineName), style = MaterialTheme.typography.bodySmall, color = c.onDeepMuted)
+        }
+        LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(9.dp)), color = c.accent, trackColor = c.onDeep.copy(alpha = 0.14f))
     }
 }

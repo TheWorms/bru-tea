@@ -1,5 +1,26 @@
 package fr.theworms.infusion.ui.brew
 
+import android.text.format.DateFormat
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import fr.theworms.infusion.ble.AlertMotion
+import fr.theworms.infusion.data.Tea
+import fr.theworms.infusion.domain.TeaType
+import fr.theworms.infusion.ui.anim.AnimatedMachine
+import fr.theworms.infusion.ui.anim.SteepDance
+import fr.theworms.infusion.ui.components.AlertUnderName
+import java.util.Date
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
@@ -85,6 +106,10 @@ fun BrewOverlay(
     onRetry: suspend () -> Unit,
     onEdit: ((Long) -> Unit)?,
     onClose: () -> Unit,
+    /** Le thé infusé (null en mode manuel) : sa famille pour le dessin, ses notes pour les lignes qui défilent. */
+    tea: Tea? = null,
+    /** « Réduire » : retour à l'accueil sans arrêter l'infusion (null : pas de bouton). */
+    onMinimize: (() -> Unit)? = null,
 ) {
     val c = Infusion.colors
     val scope = rememberCoroutineScope()
@@ -125,17 +150,22 @@ fun BrewOverlay(
     }
 
     val phases = listOf(BrewPhase.SENDING, BrewPhase.FILLING, BrewPhase.STEEPING, BrewPhase.SERVING, BrewPhase.DONE)
-    val current = if (session.phase == BrewPhase.CUP) BrewPhase.SENDING else session.phase
+    // Ce que montre l'animation : l'étape dite par la machine, ou estimée au décompte quand elle se tait.
+    val vis = BrewTimeline.of(session, now)
+    val current = if (session.finished && session.phase != BrewPhase.DONE) {
+        if (session.phase == BrewPhase.CUP) BrewPhase.SENDING else session.phase
+    } else vis.stage.phase
     // La machine se tait en infusant : décompte local depuis l'acceptation, recalé quand l'infusion commence.
-    val remaining = if (session.accepted && !session.finished && session.phase < BrewPhase.SERVING && session.steepStartedAt > 0)
-        (session.steepSeconds - ((now - session.steepStartedAt) / 1000).toInt()).coerceAtLeast(0) else null
-    val progress = when (current) {
-        BrewPhase.SENDING, BrewPhase.CUP -> 0.05f
-        BrewPhase.FILLING -> if (remaining != null) 0.2f + 0.65f * (1f - remaining.toFloat() / session.steepSeconds.coerceAtLeast(1)) else 0.2f
-        BrewPhase.STEEPING -> 0.25f + 0.6f * (1f - (remaining ?: session.steepSeconds).toFloat() / session.steepSeconds.coerceAtLeast(1))
-        BrewPhase.SERVING -> 0.9f
-        BrewPhase.DONE -> 1f
-    }
+    val remaining = BrewTimeline.remaining(session, now)
+    val progress = BrewTimeline.ring(vis)
+    val family = SteepFamily.of(tea?.type, session.name, tea?.catalogId)
+    val tips = remember(tea?.notes) { tea?.notes?.let(::teaTips).orEmpty() }
+    // Une demande de la machine pendant l'infusion : elle attend (pas une liaison perdue, où elle continue d'infuser).
+    val waiting = alert != null && alert.motion != AlertMotion.FADE && !session.finished
+    val look = machineLook(vis, session.waterMl, alert, live = !session.finished, offline = session.linkDown || problem == BrewProblem.OFFLINE)
+    val inChamber = vis.stage == BrewStage.STEEP && alert == null && error == null && !session.finished
+    val zoom by animateFloatAsState(if (inChamber) 1f else 0f, tween(900, easing = FastOutSlowInEasing), label = "plongée")
+    val timeFormat = DateFormat.getTimeFormat(LocalContext.current)
 
     Column(
         // Les appuis s'arrêtent ici : rien ne passe à l'écran caché dessous.
@@ -147,13 +177,43 @@ fun BrewOverlay(
         // centré entre l'en-tête et les étapes, comme avant.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight), verticalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.overlay_header, machine.name.uppercase()), style = MaterialTheme.typography.labelSmall, color = c.onDeepMuted)
-                    Text(session.name, style = MaterialTheme.typography.headlineMedium, color = c.onDeep)
-                    Text(specLine(session.temperature, session.waterMl, session.steepSeconds), style = MaterialTheme.typography.bodyMedium, color = c.onDeepMuted)
+                Row(Modifier.padding(bottom = 16.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.overlay_header, machine.name.uppercase()), style = MaterialTheme.typography.labelSmall, color = c.onDeepMuted)
+                        Text(session.name, style = MaterialTheme.typography.headlineMedium, color = c.onDeep)
+                        // Une demande pendant l'infusion : son icône animée sous le nom du thé, à la place des réglages.
+                        if (waiting && alert != null) AlertUnderName(alert, stringResource(R.string.overlay_waiting))
+                        else Text(specLine(session.temperature, session.waterMl, session.steepSeconds), style = MaterialTheme.typography.bodyMedium, color = c.onDeepMuted)
+                    }
+                    if (onMinimize != null && !session.finished) {
+                        Spacer(Modifier.width(12.dp))
+                        val label = stringResource(R.string.overlay_minimize)
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).border(1.5.dp, c.onDeep.copy(alpha = 0.28f), CircleShape)
+                                .clickable(onClickLabel = label, onClick = onMinimize).semantics { contentDescription = label },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = c.onDeep, modifier = Modifier.size(22.dp)) }
+                    }
                 }
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Koala dans l'anneau ; pendant l'infusion, plongée dans la chambre où les feuilles dansent.
+                    Box(Modifier.size(272.dp), contentAlignment = Alignment.Center) {
+                        AnimatedMachine(
+                            look, family, accent = c.accent, alertColor = alertColor ?: AlertWarn,
+                            contentDescription = stringResource(R.string.machine_image),
+                            modifier = Modifier.size(width = 165.dp, height = 198.dp).graphicsLayer {
+                                val k = 1f + 1.8f * zoom
+                                scaleX = k; scaleY = k; alpha = 1f - zoom
+                                transformOrigin = TransformOrigin(0.63f, 0.44f)
+                            },
+                        )
+                        if (zoom > 0.01f) SteepDance(
+                            family, vis.steep,
+                            Modifier.fillMaxSize().padding(14.dp).graphicsLayer {
+                                val k = 0.55f + 0.45f * zoom
+                                scaleX = k; scaleY = k; alpha = zoom
+                            }.clip(CircleShape),
+                        )
                         val track = c.onDeep.copy(alpha = 0.12f)
                         val bar = alertColor ?: if (current == BrewPhase.FILLING) c.heat else c.accent
                         Canvas(Modifier.fillMaxSize()) {
@@ -163,10 +223,12 @@ fun BrewOverlay(
                             drawArc(track, 0f, 360f, false, tl, Size(d, d), style = Stroke(stroke))
                             drawArc(bar, -90f, 360f * progress, false, tl, Size(d, d), style = Stroke(stroke, cap = StrokeCap.Round))
                         }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 when {
                                     stopped -> stringResource(R.string.overlay_stopped)
+                                    waiting -> stringResource(R.string.overlay_waiting)
                                     error == null -> stringResource(current.label)
                                     ready -> stringResource(R.string.overlay_ready_machine, machine.name)
                                     problem == BrewProblem.NOT_READY -> stringResource(R.string.overlay_not_started)
@@ -187,20 +249,30 @@ fun BrewOverlay(
                                     stopped -> "—"
                                     // « Prêt » est déjà écrit au-dessus : pas une seconde fois en grand.
                                     current == BrewPhase.DONE -> "✓"
+                                    // La machine attend avant d'infuser : le décompte n'a pas encore de sens.
+                                    waiting && vis.stage <= BrewStage.FILL -> stringResource(R.string.overlay_paused)
                                     remaining != null -> MachineLimits.steepLabel(remaining)
                                     else -> "…"
                                 },
                                 style = MaterialTheme.typography.displayMedium, color = c.onDeep,
                             )
-                            if (current == BrewPhase.DONE && error == null && !stopped) Text(stringResource(R.string.overlay_enjoy), style = MaterialTheme.typography.bodyMedium, color = c.onDeepMuted)
-                        }
+                            val under = when {
+                                current == BrewPhase.DONE && error == null && !stopped -> stringResource(R.string.overlay_enjoy)
+                                waiting -> stringResource(R.string.overlay_resumes)
+                                !session.finished && error == null && vis.readyAt > 0 -> stringResource(R.string.overlay_ready_at, timeFormat.format(Date(vis.readyAt)))
+                                else -> null
+                            }
+                            if (under != null) Text(under, style = MaterialTheme.typography.bodyMedium, color = c.onDeepMuted)
                     }
                     val message = session.message
                     when {
-                        alert != null -> MachineAlertPanel(alert)
+                        alert != null -> MachineAlertPanel(alert, showIcon = false)
                         ready -> Note(stringResource(R.string.overlay_relaunch_hint))
                         relaunchFailed -> Note(error.asString())
                         message != null -> Note(message.asString())
+                        // Pendant l'attente, les lignes de la fiche du thé défilent.
+                        tips.isNotEmpty() && !session.finished && (vis.stage == BrewStage.FILL || vis.stage == BrewStage.STEEP) ->
+                            Tips(stringResource(R.string.overlay_tips_label, stringResource((tea?.type ?: TeaType.GREEN).label)), tips)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -261,6 +333,23 @@ fun BrewOverlay(
                     else -> OverlayButton(stringResource(R.string.action_close), filled = true, modifier = m, onClick = onClose)
                 }
             }
+        }
+    }
+}
+
+/** Lignes de la fiche du thé, une à la fois, qui changent toutes les 6 secondes en fondu. */
+@Composable
+private fun Tips(label: String, lines: List<String>) {
+    val c = Infusion.colors
+    var i by remember(lines) { mutableIntStateOf(0) }
+    LaunchedEffect(lines) { while (lines.size > 1) { delay(6_000); i = (i + 1) % lines.size } }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.onDeep.copy(alpha = 0.09f)).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = c.onDeepMuted)
+        Crossfade(lines[i.coerceIn(0, lines.lastIndex)], animationSpec = tween(450), label = "fiche") { line ->
+            Text(line, style = MaterialTheme.typography.bodyLarge, color = c.onDeep)
         }
     }
 }

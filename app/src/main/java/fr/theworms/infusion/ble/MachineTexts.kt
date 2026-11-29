@@ -10,6 +10,7 @@ object MachineTexts {
     const val STANDBY = 1
     const val MENU = 2
     const val BREWING = 5
+    const val DISPENSING = 6
     const val WARNING = 12
     const val ERROR = 13
     const val LID_REMINDER = 23
@@ -68,10 +69,10 @@ object MachineTexts {
      */
     fun alert(status: Int?, sub: Int?): MachineAlert? = when (sub) {
         124 -> MachineAlert(AlertKind.WATER, R.string.alert_water_title, R.string.alert_water_detail)
-        122 -> MachineAlert(AlertKind.LID, R.string.alert_lid_close_title, R.string.alert_lid_close_detail)
-        123 -> MachineAlert(AlertKind.LID, R.string.alert_lid_open_title, R.string.alert_lid_open_detail)
-        120 -> MachineAlert(AlertKind.CUP, R.string.alert_cup_place_title, R.string.alert_cup_place_detail)
-        121 -> MachineAlert(AlertKind.CUP, R.string.alert_cup_remove_title, R.string.alert_cup_remove_detail)
+        122 -> MachineAlert(AlertKind.LID, R.string.alert_lid_close_title, R.string.alert_lid_close_detail, AlertMotion.LID_CLOSE)
+        123 -> MachineAlert(AlertKind.LID, R.string.alert_lid_open_title, R.string.alert_lid_open_detail, AlertMotion.LID_OPEN)
+        120 -> MachineAlert(AlertKind.CUP, R.string.alert_cup_place_title, R.string.alert_cup_place_detail, AlertMotion.CUP_PLACE)
+        121 -> MachineAlert(AlertKind.CUP, R.string.alert_cup_remove_title, R.string.alert_cup_remove_detail, AlertMotion.CUP_REMOVE)
         125 -> MachineAlert(AlertKind.CHAMBER, R.string.alert_chamber_title, R.string.alert_chamber_detail)
         126 -> MachineAlert(AlertKind.NOZZLE, R.string.alert_nozzle_title, R.string.alert_nozzle_detail)
         127 -> MachineAlert(AlertKind.ERROR, R.string.alert_error_title, R.string.alert_error_detail)
@@ -116,9 +117,26 @@ object MachineTexts {
 
 enum class AlertKind { WATER, LID, CUP, CHAMBER, NOZZLE, WARNING, ERROR, OFFLINE }
 
+/** Le geste que montre l'icône animée d'une demande (le couvercle s'ouvre ou se ferme, la tasse arrive ou part…). */
+enum class AlertMotion {
+    WATER, LID_OPEN, LID_CLOSE, CUP_PLACE, CUP_REMOVE, CHAMBER, NOZZLE, SHAKE, FADE;
+
+    companion object {
+        fun of(kind: AlertKind): AlertMotion = when (kind) {
+            AlertKind.WATER -> WATER
+            AlertKind.LID -> LID_CLOSE
+            AlertKind.CUP -> CUP_PLACE
+            AlertKind.CHAMBER -> CHAMBER
+            AlertKind.NOZZLE -> NOZZLE
+            AlertKind.WARNING, AlertKind.ERROR -> SHAKE
+            AlertKind.OFFLINE -> FADE
+        }
+    }
+}
+
 /** Une demande ou une erreur de la machine ; `error` : rouge, sinon orange. */
-data class MachineAlert(val kind: AlertKind, val title: UiText, val detail: UiText) {
-    constructor(kind: AlertKind, @StringRes title: Int, @StringRes detail: Int) : this(kind, text(title), text(detail))
+data class MachineAlert(val kind: AlertKind, val title: UiText, val detail: UiText, val motion: AlertMotion = AlertMotion.of(kind)) {
+    constructor(kind: AlertKind, @StringRes title: Int, @StringRes detail: Int, motion: AlertMotion = AlertMotion.of(kind)) : this(kind, text(title), text(detail), motion)
     val error get() = kind == AlertKind.ERROR || kind == AlertKind.OFFLINE
 }
 

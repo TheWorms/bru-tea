@@ -30,6 +30,7 @@ import fr.theworms.infusion.domain.TeaType
 import fr.theworms.infusion.text.text
 import fr.theworms.infusion.ui.brew.BrewOverlay
 import fr.theworms.infusion.ui.brew.ManualBrewScreen
+import fr.theworms.infusion.ui.home.HomeScreen
 import fr.theworms.infusion.ui.machine.MachineScreen
 import fr.theworms.infusion.ui.teas.TeaEditScreen
 import fr.theworms.infusion.ui.teas.TeaPageScreen
@@ -87,6 +88,28 @@ class EcransCaptureTest {
         shot("$lang-machine") { MachineScreen(container, settings, onPair = {}, onRequestPermissions = {}) }
         shot("$lang-infuser") { ManualBrewScreen() }
         shot("$lang-infusion-erreur", "Earl Grey") { BrewError() }
+        // Infusion en cours (0.1.23) : plongée dans la chambre, feuilles qui dansent ; puis fenêtre réduite, bandeau sur l'accueil.
+        val steeping = steepingSession(ids[1])
+        shot("$lang-infusion-feuilles") { BrewSteeping(steeping, ids[1]) }
+        shot("$lang-accueil-infusion", "Sencha") {
+            HomeScreen(container, lastTeaId = ids[2], onManual = {}, onManageFavorites = {}, onOpenTea = {}, onRepeat = {}, brew = steeping, onOpenBrew = {})
+        }
+    }
+
+    private fun steepingSession(teaId: Long): BrewSession {
+        val now = System.currentTimeMillis()
+        return BrewSession("Sencha", 80, 250, 90, phase = BrewPhase.STEEPING, accepted = true, acceptedAt = now - 60_000, steepStartedAt = now - 40_000, teaId = teaId)
+    }
+
+    @Composable
+    private fun BrewSteeping(session: BrewSession, teaId: Long) {
+        BrewOverlay(
+            session = session, machine = MachineState(name = "Koala", connection = MachineState.Connection.CONNECTED),
+            onStop = {}, onRetry = {}, onEdit = null, onClose = {},
+            tea = Tea(id = teaId, name = "Sencha", type = TeaType.GREEN, temperature = 80, waterMl = 250, steepSeconds = 90,
+                notes = "Thé vert le plus bu au Japon, fixé à la vapeur puis roulé en aiguilles. Tasse verte, fraîche et herbacée."),
+            onMinimize = {},
+        )
     }
 
     /**

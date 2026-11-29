@@ -1,5 +1,7 @@
 package fr.theworms.infusion.ui.components
 
+import fr.theworms.infusion.ui.theme.Infusion
+import fr.theworms.infusion.ui.anim.AnimatedAlertIcon
 import fr.theworms.infusion.text.asString
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -46,7 +48,7 @@ import fr.theworms.infusion.ui.theme.OnAlert
  * une erreur. Sur l'accueil à la place des boutons, et dans la fenêtre d'infusion.
  */
 @Composable
-fun MachineAlertPanel(alert: MachineAlert, modifier: Modifier = Modifier) {
+fun MachineAlertPanel(alert: MachineAlert, modifier: Modifier = Modifier, showIcon: Boolean = true) {
     val base = if (alert.error) AlertError else AlertWarn
     val blink = rememberInfiniteTransition(label = "alerte")
     val pulse by blink.animateFloat(0f, 1f, infiniteRepeatable(tween(550, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulsation")
@@ -59,10 +61,13 @@ fun MachineAlertPanel(alert: MachineAlert, modifier: Modifier = Modifier) {
             .padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(OnAlert), contentAlignment = Alignment.Center) {
-            Icon(painterResource(alertIcon(alert.kind)), contentDescription = null, tint = base, modifier = Modifier.size(22.dp))
-        }
-        Spacer(Modifier.width(12.dp))
+        // Sur l'accueil et dans la fenêtre d'infusion, l'icône (animée) est sous le nom : le panneau garde le texte.
+        if (showIcon) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(OnAlert), contentAlignment = Alignment.Center) {
+                Icon(painterResource(alertIcon(alert.kind)), contentDescription = null, tint = base, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+        } else Spacer(Modifier.width(6.dp))
         Column {
             Text(alert.title.asString(), style = MaterialTheme.typography.titleMedium, color = OnAlert)
             // Détail opaque : à 82 %, il tombait à 3,9:1 sur le rouge au creux de la pulsation (4,5:1 exigés en 12 sp).
@@ -79,4 +84,17 @@ private fun alertIcon(kind: AlertKind): Int = when (kind) {
     AlertKind.NOZZLE -> R.drawable.ic_nozzle
     AlertKind.OFFLINE -> R.drawable.ic_bluetooth
     AlertKind.WARNING, AlertKind.ERROR -> R.drawable.ic_warn
+}
+
+/**
+ * L'icône animée d'une demande, sous le nom (de la machine sur l'accueil, du thé dans la fenêtre d'infusion), avec un
+ * texte court ; le panneau qui clignote garde le titre et le détail.
+ */
+@Composable
+fun AlertUnderName(alert: MachineAlert, text: String, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        AnimatedAlertIcon(alert.motion, if (alert.error) AlertError else AlertWarn, box = 44.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = Infusion.colors.onDeep)
+    }
 }

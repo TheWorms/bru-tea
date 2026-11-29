@@ -1,5 +1,7 @@
 package fr.theworms.infusion.ui
 
+import kotlinx.coroutines.flow.flowOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.heightIn
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
@@ -112,6 +114,10 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
     val machine by container.machine.state.collectAsStateWithLifecycle()
     val bluetoothOn by container.machine.bluetoothOn.collectAsStateWithLifecycle()
     val brew by container.machine.brew.collectAsStateWithLifecycle()
+    // « Réduire » : la fenêtre de cette infusion (par son identifiant) laisse place à l'accueil, qui la montre en bandeau.
+    var minimizedBrew by rememberSaveable { mutableLongStateOf(0L) }
+    val overlayShown = brew != null && brew?.id != minimizedBrew
+    val brewTea by remember(brew?.teaId) { brew?.teaId?.let { container.database.teas().observe(it) } ?: flowOf(null) }.collectAsStateWithLifecycle(initialValue = null)
     var permissionTick by remember { mutableIntStateOf(0) }
     val activity = LocalActivity.current
     var permissionAskedAt by remember { mutableLongStateOf(0L) }
@@ -150,7 +156,9 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
     // L'infusion part dans le scope de l'app : une rotation ou un changement d'écran ne la coupe pas en route.
     // Ignorée si une infusion est déjà affichée (double appui).
     val startBrew: (suspend () -> UiText?) -> Unit = start@{ block ->
-        if (container.machine.brew.value != null) return@start
+        // Une infusion finie, fenêtre réduite, ne bloque pas la suivante : elle est fermée d'abord.
+        val previous = container.machine.brew.value
+        if (previous != null) { if (previous.finished && previous.id == minimizedBrew) container.machine.closeBrew() else return@start }
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -171,7 +179,7 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
 
     Box(Modifier.fillMaxSize()) {
     // Sous la fenêtre d'infusion, l'app est masquée aux lecteurs d'écran.
-    Column(Modifier.fillMaxSize().background(c.background).then(if (brew != null) Modifier.clearAndSetSemantics { } else Modifier)) {
+    Column(Modifier.fillMaxSize().background(c.background).then(if (overlayShown) Modifier.clearAndSetSemantics { } else Modifier)) {
         // Page d'un thé et édition : plein écran, sans en-tête ni barre du bas.
         if (currentTab != null || route == null) {
             Header(
@@ -195,6 +203,7 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
                         container, lastTeaId = settings.lastTeaId, bluetoothOn = bluetoothOn,
                         onManual = { goTab(Tab.BREW) }, onManageFavorites = { goTab(Tab.TEAS) }, onOpenTea = { id -> e.go { nav.navigate("the/$id") } },
                         onRepeat = { tea -> startBrew { container.machine.brew(tea) } },
+                        brew = brew?.takeIf { !overlayShown }, onOpenBrew = { minimizedBrew = 0L },
                     )
                 }
                 composable(Tab.TEAS.route) { e -> TeasScreen(container, onEdit = { id -> e.go { nav.navigate("edition/$id") } }) }
@@ -243,7 +252,7 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
         }
         if (currentTab != null || route == null) BottomBar(current = tab, onSelect = goTab)
     }
-    brew?.let { session ->
+    brew?.takeIf { overlayShown }?.let { session ->
         BrewOverlay(
             session = session, machine = machine,
             // Dans le scope de l'app : l'envoi va au bout même si l'écran est recréé entre-temps.
@@ -251,6 +260,7 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
             onRetry = { brewError = container.appScope.async { container.machine.retryBrew() }.await() },
             onEdit = { id -> container.machine.closeBrew(); brewError = null; nav.navigate("edition/$id") },
             onClose = { container.machine.closeBrew(); brewError = null },
+            tea = brewTea, onMinimize = { minimizedBrew = session.id; goTab(Tab.HOME) },
         )
     }
     if (brew == null) brewError?.let { msg ->
