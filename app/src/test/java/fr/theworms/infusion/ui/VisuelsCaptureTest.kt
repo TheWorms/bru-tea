@@ -157,6 +157,9 @@ class VisuelsCaptureTest {
         // Thés ajoutés après le premier dessin : la base (fil à part) démarrerait sinon le moteur natif hors du fil
         // principal, et le processus s'arrête (« Class not found: java/nio/… »).
         var lastTea = 0L
+        // La base SQLite ouverte ici, sur le fil principal : son premier appel natif depuis un fil de Room arrêterait le
+        // processus (« Class not found: java/nio/… »).
+        app.container.database.openHelper.writableDatabase
         val connectee = MachineState(name = "Maker One", address = "AA:BB:CC:DD:EE:FF", connection = MachineState.Connection.CONNECTED, status = 1, subStatus = 0)
         val stills = listOf<Pair<String, @Composable () -> Unit>>(
             "minuteur-infuser" to { ManualBrewScreen(connected = true) },
@@ -196,6 +199,16 @@ class VisuelsCaptureTest {
         }
         compose.waitForIdle()
         save(shot(bloc = false), File(out, "${stills[0].first}.png"))
+        // L'icône de l'app (icône adaptative), ronde comme sur l'écran du téléphone, pour l'en-tête du README.
+        compose.runOnUiThread {
+            val icon = requireNotNull(app.getDrawable(R.mipmap.ic_launcher))
+            val bmp = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bmp)
+            canvas.clipPath(android.graphics.Path().apply { addCircle(216f, 216f, 216f, android.graphics.Path.Direction.CW) })
+            icon.setBounds(0, 0, 432, 432)
+            icon.draw(canvas)
+            save(bmp, File(out, "icone.png"))
+        }
         lastTea = favoris(app)
         stills.forEachIndexed { index, (name, _) ->
             current = index

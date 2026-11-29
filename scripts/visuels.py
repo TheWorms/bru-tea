@@ -75,6 +75,9 @@ gif(frames('accueil-infusion', bloc=True), f'{ANIM}/accueil-infusion.gif', 480)
 for n in sorted(os.listdir(SRC)):
     if n.startswith('demande-') and os.path.isdir(f'{SRC}/{n}'):
         gif(frames(n, bloc=True), f'{ANIM}/{n}.gif', 480)
+# L'icône de l'app (PNG transparent, pour l'en-tête du README).
+Image.open(f'{SRC}/icone.png').convert('RGBA').resize((192, 192), Image.LANCZOS).save(f'{CAPT}/icone.png', optimize=True)
+print(f'{CAPT}/icone.png 192×192')
 # Images fixes : l'accueil de l'app, le bouton de mise à jour, le minuteur.
 jpg(Image.open(f'{SRC}/accueil.png').convert('RGB'), f'{CAPT}/accueil.jpg', 591)
 jpg(trim_bottom(Image.open(f'{SRC}/accueil-mise-a-jour.png').convert('RGB'), margin=54), f'{CAPT}/accueil-mise-a-jour.jpg', 480)
