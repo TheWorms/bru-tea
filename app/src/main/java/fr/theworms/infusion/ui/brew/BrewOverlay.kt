@@ -371,11 +371,11 @@ private fun OverlayButton(label: String, filled: Boolean, modifier: Modifier, en
     val c = Infusion.colors
     val shape = RoundedCornerShape(18.dp)
     Box(
-        modifier.height(56.dp).alpha(if (enabled) 1f else 0.4f).clip(shape)
+        modifier.heightIn(min = 56.dp).alpha(if (enabled) 1f else 0.4f).clip(shape)
             .then(if (filled) Modifier.background(c.accent) else Modifier.border(1.5.dp, c.onDeep.copy(alpha = 0.28f), shape))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (filled) c.onAccent else c.onDeep)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (filled) c.onAccent else c.onDeep, textAlign = TextAlign.Center)
     }
 }

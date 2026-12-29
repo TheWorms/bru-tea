@@ -68,6 +68,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -116,8 +117,10 @@ fun HomeScreen(
     /** Une infusion de l'app existe, même affichée en grand (alors `brew` est null) : ce n'est pas une infusion de la machine. */
     appBrew: Boolean = brew != null,
 ) {
-    val update by container.updater.status.collectAsStateWithLifecycle()
-    val install = rememberUpdateInstaller(container.updater, container.appScope)
+    // Paquet Google Play : pas de mise à jour par l'app, donc jamais de bouton.
+    val updater = container.updater
+    val update = updater?.status?.collectAsStateWithLifecycle()?.value ?: UpdateStatus()
+    val install = updater?.let { rememberUpdateInstaller(it, container.appScope) } ?: {}
     val favorites by remember { container.database.teas().observeFavorites() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val machine by container.machine.state.collectAsStateWithLifecycle()
     val lastTea by remember(lastTeaId) { container.database.teas().observe(lastTeaId) }.collectAsStateWithLifecycle(initialValue = null)
@@ -142,8 +145,12 @@ fun HomeScreen(
     var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(scheduled) { while (scheduled != null) { clock = System.currentTimeMillis(); delay(30_000) } }
     val timer = scheduled?.takeIf { brew == null && !onMachine && clock < it.startAt }
+    // Machine connectée mais en veille : elle n'affiche plus ce minuteur (annulé sur elle ?). On le dit, et les boutons reviennent.
+    val timerGone by container.machine.timerGone.collectAsStateWithLifecycle()
     val machineTimer = brew == null && timer == null && machine.connected && machine.status == MachineTexts.ALARM_TIMER
-    var timerMessage by remember { mutableStateOf<UiText?>(null) }
+    // Résultat d'une annulation : une minute, puis il s'efface.
+    val timerMessage by container.machine.timerMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(timerMessage) { if (timerMessage != null) { delay(60_000); container.machine.clearTimerMessage() } }
     var confirmCancel by remember { mutableStateOf(false) }
     val look = when {
         brew != null && vis != null -> machineLook(vis, brew.waterMl, alert, live = !brew.finished, offline = offline).let { if (steamOver) it.copy(steam = false) else it }
@@ -180,7 +187,7 @@ fun HomeScreen(
                     lastTea = lastTea, onRepeat = { if (lastTea != null) confirmRepeat = true }, onManual = onManual,
                     look = look, family = family, brewing = brew != null || onMachine,
                     brew = brew, vis = vis, now = now, onOpenBrew = onOpenBrew, onMachine = onMachine,
-                    timer = timer, machineTimer = machineTimer, clock = clock, timerMessage = timerMessage?.asString(),
+                    timer = timer, timerGone = timerGone, machineTimer = machineTimer, clock = clock, timerMessage = timerMessage?.asString(),
                     onCancelTimer = { confirmCancel = true },
                 )
                 SectionTitle(stringResource(R.string.home_favorites, favorites.size))
@@ -214,7 +221,7 @@ fun HomeScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmCancel = false
-                    container.appScope.launch { timerMessage = container.machine.cancelSchedule() }
+                    container.appScope.launch { container.machine.cancelSchedule() }
                 }) { Text(stringResource(R.string.timer_cancel_button), color = Infusion.colors.danger) }
             },
             dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text(stringResource(R.string.action_keep), color = c.ink) } },
@@ -274,7 +281,7 @@ internal fun MachineBlock(
     /** Pendant une infusion, à la place de « Refaire » et « À la main » : son bandeau (ou celui d'une infusion lancée sur la machine). */
     brew: BrewSession? = null, vis: BrewVisual? = null, now: Long = 0L, onOpenBrew: () -> Unit = {}, onMachine: Boolean = false,
     /** Minuteur réglé (retenu par l'app), ou seulement vu sur la machine ; message d'une annulation. */
-    timer: ScheduledBrew? = null, machineTimer: Boolean = false, clock: Long = 0L, timerMessage: String? = null, onCancelTimer: () -> Unit = {},
+    timer: ScheduledBrew? = null, timerGone: Boolean = false, machineTimer: Boolean = false, clock: Long = 0L, timerMessage: String? = null, onCancelTimer: () -> Unit = {},
 ) {
     val c = Infusion.colors
     val alertColor = if (alert?.error == true) AlertError else AlertWarn
@@ -327,7 +334,10 @@ internal fun MachineBlock(
         } else if (alert == null) {
             when {
                 onMachine -> MachineBrewStrip(machineName)
-                timer != null || machineTimer -> TimerStrip(timer, clock, timerMessage, onCancelTimer)
+                timer != null || machineTimer -> {
+                    TimerStrip(timer, clock, timerMessage ?: if (timer != null && timerGone) stringResource(R.string.home_timer_gone, machineName) else null, onCancelTimer)
+                    if (timer != null && timerGone) HomeButtons(connected, lastTea, onRepeat, onManual)
+                }
                 else -> {
                     HomeButtons(connected, lastTea, onRepeat, onManual)
                     // Minuteur annulé : le résultat reste un moment sous les boutons.
@@ -341,15 +351,16 @@ internal fun MachineBlock(
 @Composable
 private fun HomeButtons(connected: Boolean, lastTea: Tea?, onRepeat: () -> Unit, onManual: () -> Unit) {
     val display = Infusion.navDisplay
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Même hauteur pour les deux, que leur texte tienne sur une ou deux lignes.
+    Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // Le nom du thé n'est plus sous la flèche : il est dans la confirmation (« Refaire « Sencha » ? »).
         BigButton(
             icon = R.drawable.ic_play, label = stringResource(R.string.home_repeat), sub = null,
-            filled = true, enabled = connected && lastTea != null, onClick = onRepeat, display = display, modifier = Modifier.weight(1f),
+            filled = true, enabled = connected && lastTea != null, onClick = onRepeat, display = display, modifier = Modifier.weight(1f).fillMaxHeight(),
         )
         BigButton(
             icon = R.drawable.ic_sliders, label = stringResource(R.string.home_manual), sub = stringResource(R.string.home_manual_sub),
-            filled = false, enabled = true, onClick = onManual, display = display, modifier = Modifier.weight(1f),
+            filled = false, enabled = true, onClick = onManual, display = display, modifier = Modifier.weight(1f).fillMaxHeight(),
         )
     }
 }

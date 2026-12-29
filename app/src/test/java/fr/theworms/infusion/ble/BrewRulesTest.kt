@@ -196,4 +196,22 @@ class BrewRulesTest {
         // Association : l'échec dit d'associer de nouveau, rien n'est noté.
         assertFalse(BrewRules.losesPairing(pairing = true, b = null))
     }
+
+    @Test fun `liaison perdue avant l'infusion - début estimé, pas la durée entière à la reprise`() {
+        val back = BrewRules.onStatus(BrewRules.onLinkLost(accepted), MachineTexts.BREWING, MachineTexts.SUB_STEEPING, t0 + 120_000)
+        assertEquals(t0 + BrewSession.FILL_MS, back.steepStartedAt)
+        // Retrouvée pendant le remplissage : le début sera vu, il fait foi.
+        val filling = BrewRules.onStatus(BrewRules.onLinkLost(accepted), MachineTexts.BREWING, MachineTexts.SUB_FILLING, t0 + 10_000)
+        assertEquals(t0 + 30_000, BrewRules.onStatus(filling, MachineTexts.BREWING, MachineTexts.SUB_STEEPING, t0 + 30_000).steepStartedAt)
+        // Perdue pendant l'infusion : le début vu ne bouge pas.
+        val steeping = BrewRules.onStatus(accepted, MachineTexts.BREWING, MachineTexts.SUB_STEEPING, t0 + 30_000)
+        assertEquals(t0 + 30_000, BrewRules.onStatus(BrewRules.onLinkLost(steeping), MachineTexts.BREWING, MachineTexts.SUB_STEEPING, t0 + 90_000).steepStartedAt)
+    }
+
+    @Test fun `deux relectures après l'arrêt - un silence n'efface pas ce qu'on savait`() {
+        val c = BrewRules.StopCheck.entries
+        assertEquals(BrewRules.StopCheck.STILL_BREWING, BrewRules.lastWord(BrewRules.StopCheck.STILL_BREWING, BrewRules.StopCheck.UNKNOWN))
+        assertEquals(BrewRules.StopCheck.STOPPED, BrewRules.lastWord(BrewRules.StopCheck.STILL_BREWING, BrewRules.StopCheck.STOPPED))
+        c.forEach { assertEquals(it, BrewRules.lastWord(BrewRules.StopCheck.UNKNOWN, it)) }
+    }
 }

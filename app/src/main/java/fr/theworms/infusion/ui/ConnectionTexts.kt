@@ -12,7 +12,8 @@ import fr.theworms.infusion.text.text
  * portée » pour tout, qui laissait sans réponse un appui sur la pastille.
  */
 object ConnectionTexts {
-    private val PAIRING_LOST = text(R.string.problem_pairing_lost)
+    /** La machine a oublié ce téléphone, constaté par l'app ou dit par Android (qu'il faut alors faire oublier aussi). */
+    private val PAIRING_LOST = setOf(text(R.string.problem_pairing_lost), text(R.string.problem_key_missing))
 
     /** Libellé de la pastille de l'en-tête et de la ligne d'état de l'accueil ; null : connectée (le nom de la machine). */
     @StringRes
@@ -21,7 +22,7 @@ object ConnectionTexts {
         Connection.CONNECTING -> R.string.pill_connecting
         Connection.OFFLINE -> when {
             !bluetoothOn -> R.string.pill_bluetooth_off
-            problem == PAIRING_LOST -> R.string.pill_pairing_lost
+            problem in PAIRING_LOST -> R.string.pill_pairing_lost
             else -> R.string.pill_offline
         }
         Connection.CONNECTED -> null
@@ -35,6 +36,8 @@ object ConnectionTexts {
         Connection.CONNECTED, Connection.CONNECTING -> null
         Connection.NONE, Connection.OFFLINE -> when {
             !bluetoothOn && connection == Connection.OFFLINE -> text(R.string.problem_bluetooth_off)
+            // Premier lancement : à quoi sert l'app, et ce qui marche sans machine.
+            connection == Connection.NONE && problem == null -> text(R.string.home_no_machine_hint)
             problem is UiText.Res && problem.id == R.string.problem_unreachable -> null
             else -> problem
         }
@@ -46,7 +49,7 @@ object ConnectionTexts {
         Connection.CONNECTING -> text(R.string.machine_connecting_hint)
         Connection.OFFLINE -> when {
             !bluetoothOn -> text(R.string.problem_bluetooth_off)
-            problem == PAIRING_LOST -> PAIRING_LOST
+            problem in PAIRING_LOST -> problem
             else -> text(R.string.machine_unreachable)
         }
         Connection.CONNECTED -> null

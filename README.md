@@ -72,7 +72,7 @@ Le détail : [Participer](https://github.com/TheWorms/bru-tea/wiki/Participer).
 
 ## Construire
 
-Android SDK (compileSdk 35) et JDK 17 à 21 :
+Android SDK (compileSdk 36) et JDK 17 à 21 :
 
 ```bash
 ./gradlew assembleDebug          # APK de débogage
@@ -88,6 +88,8 @@ Une construction signée (`assembleRelease`) lit sa clé dans un fichier de prop
 
 Tout reste sur le téléphone (base Room, réglages DataStore, photos dans les fichiers privés de l'app).
 L'app ne lit en réseau que la base de thés publique (tea-db) et ses mises à jour (Releases GitHub de ce dépôt).
+Le détail : [règles de confidentialité](docs/confidentialite.md).
+
 ## Licence
 
 MIT — voir [LICENSE](LICENSE). Infusion n'est ni écrite, ni soutenue, ni approuvée par BRU ; « BRU » et « Maker One »

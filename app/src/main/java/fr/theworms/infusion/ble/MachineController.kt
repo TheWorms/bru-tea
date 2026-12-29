@@ -7,7 +7,7 @@ import fr.theworms.infusion.text.raw
 import fr.theworms.infusion.text.plural
 import fr.theworms.infusion.text.UiText
 import fr.theworms.infusion.R
-import fr.theworms.infusion.data.SettingsStore
+import fr.theworms.infusion.data.MachineSettings
 import fr.theworms.infusion.data.machineDisplayName
 import fr.theworms.infusion.data.Tea
 import fr.theworms.infusion.data.TeaDao
@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
@@ -87,6 +89,12 @@ data class BrewSession(
     val commandSent: Boolean = false,
     /** Identifie la session d'un bout à l'autre (les copies le gardent) : une autre, ouverte entre-temps, n'est pas touchée. */
     val id: Long = nextId(),
+    /** Heure de départ de la commande d'infusion : une infusion retrouvée après une réponse perdue se compte d'ici. */
+    val sentAt: Long = 0,
+    /** Le début de l'infusion n'a peut-être pas été vu (liaison perdue avant, suivi pris en route) : il est estimé. */
+    val lateStart: Boolean = false,
+    /** Après « Arrêter » : ce que la machine, relue, en dit ; null tant qu'elle n'a pas été relue. */
+    val stopCheck: BrewRules.StopCheck? = null,
 ) {
     /** Sans nouvelles de la machine passé cette heure, l'infusion est tenue pour finie (durée + 5 min). */
     val deadline: Long get() = acceptedAt + (steepSeconds + MARGIN_S) * 1000L
@@ -99,6 +107,8 @@ data class BrewSession(
         const val MARGIN_S = 300
         /** Juste après l'acceptation, la machine peut encore se dire en veille : la clôture attend 10 s. */
         const val STANDBY_GRACE_MS = 10_000L
+        /** Remplissage estimé, pour situer un début d'infusion qui n'a pas été vu. */
+        const val FILL_MS = 25_000L
         private val ids = AtomicLong()
         private fun nextId() = ids.incrementAndGet()
     }
@@ -135,9 +145,13 @@ object BrewRules {
         // Infusion vue en cours : seulement après l'acceptation, et pas sur l'écran « bonne dégustation » (30), qui
         // appartient aussi à l'état 5 et peut être celui de l'infusion précédente.
         val brewingNow = b.accepted && status == MachineTexts.BREWING && sub != MachineTexts.SUB_ENJOY
-        var next = b.copy(message = MachineTexts.message(sub), linkDown = false, seenBrewing = b.seenBrewing || brewingNow)
+        // Vue en train de se remplir : le début de l'infusion, lui, sera vu.
+        val late = b.lateStart && sub != MachineTexts.SUB_FILLING
+        var next = b.copy(message = MachineTexts.message(sub), linkDown = false, seenBrewing = b.seenBrewing || brewingNow, lateStart = late)
         when {
-            phase == BrewPhase.STEEPING && b.phase != BrewPhase.STEEPING -> next = next.copy(phase = phase, steepStartedAt = now)
+            // Rejointe en route : repartir de la durée entière annoncerait un thé prêt trop tard.
+            phase == BrewPhase.STEEPING && b.phase != BrewPhase.STEEPING ->
+                next = next.copy(phase = phase, steepStartedAt = if (late) minOf(now, b.acceptedAt + BrewSession.FILL_MS) else now)
             // L'étape « fin » ne s'affiche qu'à la clôture (ci-dessous), pas sur l'écran d'une infusion précédente.
             phase != null && phase != BrewPhase.DONE && phase.ordinal > b.phase.ordinal -> next = next.copy(phase = phase)
             sub in 120..122 && b.phase < BrewPhase.FILLING -> next = next.copy(phase = BrewPhase.CUP)
@@ -175,7 +189,8 @@ object BrewRules {
 
     /** Liaison perdue : une infusion acceptée reste ouverte (avant l'acceptation, brew() conclut seul). */
     fun onLinkLost(b: BrewSession): BrewSession =
-        if (b.finished || !b.accepted) b else b.copy(linkDown = true, message = text(R.string.notif_reconnecting))
+        if (b.finished || !b.accepted) b
+        else b.copy(linkDown = true, message = text(R.string.notif_reconnecting), lateStart = b.lateStart || b.phase < BrewPhase.STEEPING)
 
     /**
      * Acceptation par la machine (réponse 65 = 0, ou état « infusion » relu après une absence de réponse).
@@ -187,12 +202,13 @@ object BrewRules {
         else b.copy(
             accepted = true, acceptedAt = now, steepStartedAt = now, seenBrewing = brewing,
             phase = BrewPhase.FILLING, finished = false, error = null, problem = null, linkDown = false, message = null,
+            lateStart = brewing,
         )
 
     /** « Arrêter » avant le départ de la commande d'infusion (connexion en cours) : rien n'est parti, la session se clôt. */
     fun onStopBeforeSend(b: BrewSession): BrewSession =
         if (b.finished || b.commandSent) b
-        else b.copy(finished = true, problem = BrewProblem.STOPPED, error = null, message = text(R.string.brew_cancelled))
+        else b.copy(finished = true, problem = BrewProblem.STOPPED, error = null, message = text(R.string.brew_cancelled), stopCheck = StopCheck.STOPPED)
 
     /** Ordre d'arrêt (66) écrit ou non : parti, la session se clôt « arrêtée » ; sinon elle continue. */
     fun onStopSent(b: BrewSession, sent: Boolean): BrewSession = when {
@@ -204,20 +220,33 @@ object BrewRules {
     /** Ce que dit une relecture de l'état après l'arrêt : sans réponse, rien n'est affirmé. */
     enum class StopCheck { UNKNOWN, STOPPED, STILL_BREWING }
 
-    /** L'écran « bonne dégustation » (5/30) est la fin d'une infusion : la machine n'infuse plus. */
+    /** Écrans où la machine n'a plus d'infusion en cours, même en attente : veille, menus, minuteur réglé. */
+    private val IDLE = CLOSING + MachineTexts.ALARM_TIMER
+
+    /** La machine infuse ou sert ; l'écran « bonne dégustation » (5/30) est la fin d'une infusion, elle n'infuse plus. */
+    fun stillBrewing(status: Int?, sub: Int? = null): Boolean =
+        MachineTexts.isBrewing(status) && !(status == MachineTexts.BREWING && sub == MachineTexts.SUB_ENJOY)
+
+    /**
+     * Un avertissement (eau, couvercle, tasse) ou un autre écran ne dit pas que l'infusion est arrêtée : elle attend
+     * peut-être qu'on règle la chose pour repartir. Seuls la veille, les menus, le minuteur et « bonne dégustation » le disent.
+     */
     fun stopCheck(status: Int?, sub: Int? = null): StopCheck = when {
-        status == null -> StopCheck.UNKNOWN
-        MachineTexts.isBrewing(status) && !(status == MachineTexts.BREWING && sub == MachineTexts.SUB_ENJOY) -> StopCheck.STILL_BREWING
-        else -> StopCheck.STOPPED
+        stillBrewing(status, sub) -> StopCheck.STILL_BREWING
+        status in IDLE || (status == MachineTexts.BREWING && sub == MachineTexts.SUB_ENJOY) -> StopCheck.STOPPED
+        else -> StopCheck.UNKNOWN
     }
 
     /** Message de la session arrêtée selon la relecture (seulement si elle est toujours arrêtée par l'utilisateur). */
     fun onStopChecked(b: BrewSession, check: StopCheck): BrewSession = when {
         b.problem != BrewProblem.STOPPED -> b
-        check == StopCheck.STOPPED -> b.copy(message = text(R.string.brew_stop_confirmed))
-        check == StopCheck.STILL_BREWING -> b.copy(message = text(R.string.brew_stop_still))
-        else -> b
+        check == StopCheck.STOPPED -> b.copy(message = text(R.string.brew_stop_confirmed), stopCheck = check)
+        check == StopCheck.STILL_BREWING -> b.copy(message = text(R.string.brew_stop_still), stopCheck = check)
+        else -> b.copy(stopCheck = check)
     }
+
+    /** Deux relectures de suite : une machine muette à la seconde n'efface pas « elle infuse encore » de la première. */
+    fun lastWord(before: StopCheck, now: StopCheck): StopCheck = if (now == StopCheck.UNKNOWN) before else now
 
     /**
      * Appairage refusé à l'abonnement, hors association : plus de tentative automatique ensuite, sauf pendant une
@@ -233,7 +262,7 @@ object BrewRules {
 }
 
 /**
- * Pilote la machine au-dessus de BleTransport : connexion dans l'ordre de l'app d'origine (heure,
+ * Pilote la machine au-dessus de la liaison Bluetooth (MachineTransport) : connexion dans l'ordre de l'app d'origine (heure,
  * abonnement, relève d'état toutes les 3 s), infusion, écriture des 10 préréglages, nom, réglages.
  *
  * Écritures vers la machine : seulement sur un geste de l'utilisateur, sauf la mise à l'heure et la lecture
@@ -241,20 +270,24 @@ object BrewRules {
  * d'origine à l'ouverture ; la lecture 42 est propre à Infusion, et la forme de sa réponse n'est que supposée.
  */
 class MachineController(
-    private val transport: BleTransport,
-    private val settings: SettingsStore,
+    private val transport: MachineTransport,
+    private val settings: MachineSettings,
     private val teas: TeaDao,
     private val scope: CoroutineScope,
     /** Texte dans la langue de l'app, pour ce qui est enregistré tel quel (note d'un thé repris de la machine). */
     private val resolve: (UiText) -> String,
     /** Langue de l'app : envoyée à la machine quand elle ne donne pas la sienne (commande 42 sans réponse). */
     private val appLanguage: () -> MachineLanguage = { MachineLanguage.FR },
+    /** Heure du téléphone (avancée à la main dans les tests). */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val _state = MutableStateFlow(MachineState())
 
-    /** Captures d'écran (tests seulement) : un état de machine montré tel quel, sans liaison. */
+    /** Captures et essais d'écrans (tests seulement) : un état de machine, une infusion, un minuteur, sans liaison. */
     @androidx.annotation.VisibleForTesting
-    internal fun showForCapture(state: MachineState) { _state.value = state }
+    internal fun showForCapture(state: MachineState = _state.value, brew: BrewSession? = null, timer: TimerOutcome? = null) {
+        _state.value = state; _brew.value = brew; _timerOutcome.value = timer
+    }
     val state: StateFlow<MachineState> = _state.asStateFlow()
 
     private val _brew = MutableStateFlow<BrewSession?>(null)
@@ -263,12 +296,52 @@ class MachineController(
     /** Minuteur réglé sur la machine, tel que l'app l'a retenu (null s'il n'y en a pas). */
     val scheduled: StateFlow<ScheduledBrew?> = settings.scheduledBrew.stateIn(scope, SharingStarted.Eagerly, null)
 
+    /**
+     * La machine, connectée, n'affiche plus le minuteur retenu avant son heure (annulé sur elle, ou remplacé) : l'accueil
+     * le dit au lieu de promettre un thé. Il n'est pas oublié pour autant : elle peut l'afficher de nouveau.
+     */
+    private val _timerGone = MutableStateFlow(false)
+    val timerGone: StateFlow<Boolean> = _timerGone.asStateFlow()
+    private var standbyReads = 0
+
+    /** Issue du dernier réglage de minuteur, gardée ici : tourner le téléphone recrée l'écran qui l'attendait. */
+    sealed interface TimerOutcome {
+        data object Set : TimerOutcome
+        data class Failed(val why: UiText) : TimerOutcome {
+            /** La machine n'a pas répondu : le minuteur est peut-être réglé. */
+            val unsure get() = why == text(R.string.timer_no_answer) || why == text(R.string.timer_unverified)
+        }
+    }
+    private val _timerOutcome = MutableStateFlow<TimerOutcome?>(null)
+    val timerOutcome: StateFlow<TimerOutcome?> = _timerOutcome.asStateFlow()
+    fun timerOutcomeSeen() { _timerOutcome.value = null }
+
+    /** Résultat de la dernière annulation de minuteur, affiché sur l'accueil. */
+    private val _timerMessage = MutableStateFlow<UiText?>(null)
+    val timerMessage: StateFlow<UiText?> = _timerMessage.asStateFlow()
+    fun clearTimerMessage() { _timerMessage.value = null }
+
+    /** Infusion (par son identifiant) dont l'arrêt est en cours de vérification : la liaison et le service attendent la réponse. */
+    private val _stopping = MutableStateFlow<Long?>(null)
+    val stopping: StateFlow<Long?> = _stopping.asStateFlow()
+
     /** Résultat du dernier changement de langue ou d'unités, gardé ici : changer de langue recrée l'écran. */
     private val _setupMessage = MutableStateFlow<UiText?>(null)
     val setupMessage: StateFlow<UiText?> = _setupMessage.asStateFlow()
 
     /** Bluetooth du téléphone allumé ou non, en direct. */
     val bluetoothOn: StateFlow<Boolean> = transport.bluetoothOn
+
+    /** Machine (adresse) en cours d'association : suivie ici, l'écran peut être recréé pendant (rotation). */
+    private val _pairingWith = MutableStateFlow<String?>(null)
+    val pairingWith: StateFlow<String?> = _pairingWith.asStateFlow()
+
+    /**
+     * Pourquoi la dernière association a raté, gardé à part : la reconnexion à l'ancienne machine, qui suit, efface le
+     * problème affiché ou le remplace par le sien.
+     */
+    private val _pairingFailure = MutableStateFlow<UiText?>(null)
+    val pairingFailure: StateFlow<UiText?> = _pairingFailure.asStateFlow()
 
     private val responses = MutableSharedFlow<Incoming>(extraBufferCapacity = 32)
     private val connectLock = Mutex()
@@ -286,12 +359,29 @@ class MachineController(
     @Volatile private var greeted = false
     /** La machine ne reconnaît plus ce téléphone : plus de tentative automatique, il faut l'associer de nouveau. */
     @Volatile private var pairingLost = false
+    /** Android dit que cette machine a oublié le téléphone (Android 16) : il faut l'oublier aussi dans ses réglages. */
+    @Volatile private var keyMissingFor: String? = null
+    /** Mise à l'heure reportée (minuteur en attente) : faite à la première connexion après lui. */
+    @Volatile private var clockDue = false
     @Volatile private var foreground = false
 
     /** L'app est à l'écran (sinon, seule une infusion en cours garde la liaison). */
     val inForeground get() = foreground
 
     private fun sessionOpen() = _brew.value?.finished == false
+
+    /**
+     * Attend que l'app n'ait plus rien en cours avec la machine : infusion, arrêt à vérifier, envoi, association. Une mise à
+     * jour s'installe seulement ensuite : elle fermerait l'app au milieu.
+     */
+    suspend fun awaitIdle() {
+        combine(_brew, _stopping, gate.current, _pairingWith) { b, stopping, op, pairing ->
+            (b == null || b.finished) && stopping == null && op == null && pairing == null
+        }.first { it }
+    }
+
+    /** Hors de l'écran, la liaison reste le temps d'une infusion, d'un envoi, d'une connexion ou d'un arrêt à vérifier. */
+    private fun busyOffScreen() = sessionOpen() || _stopping.value != null || gate.current.value != null || connectLock.isLocked
 
     /**
      * Mise à jour de cette session-là seulement : une autre, ouverte entre-temps, n'est pas touchée. Rend la
@@ -318,6 +408,29 @@ class MachineController(
                 if (link is Link.Lost) linkLost()
             }
         }
+        scope.launch { transport.bluetoothOn.drop(1).collect { on -> if (on) bluetoothBack() else bluetoothGone() } }
+        scope.launch { transport.keyMissing.collect { onKeyMissing(it) } }
+    }
+
+    /** Bluetooth rallumé : la demande de l'activer disparaît et la machine est rejointe aussitôt. */
+    private fun bluetoothBack() {
+        _state.update { if (it.problem == text(R.string.problem_bluetooth_off)) it.copy(problem = null) else it }
+        if (foreground || sessionOpen()) scope.launch { if (!ensureConnected()) startReconnecting() }
+    }
+
+    /** Bluetooth coupé : la liaison n'existe plus, sans attendre que trois relèves échouent. */
+    private fun bluetoothGone() {
+        val c = _state.value.connection
+        if (c != MachineState.Connection.CONNECTED && c != MachineState.Connection.CONNECTING) return
+        transport.disconnect()
+        linkLost()
+    }
+
+    private fun onKeyMissing(address: String) {
+        keyMissingFor = address
+        if (address != _state.value.address) return
+        pairingLost = true
+        _state.update { it.copy(problem = text(R.string.problem_key_missing)) }
     }
 
     /**
@@ -342,6 +455,8 @@ class MachineController(
         foreground = true
         backgroundJob?.cancel()
         scope.launch { if (!ensureConnected()) startReconnecting() }
+        // Minuteur d'un autre jour : il n'y a plus rien à en dire.
+        scope.launch { settings.scheduledBrew.first()?.let { if (TimerPlan.isOver(it, clock())) retainTimer(null) } }
     }
 
     /**
@@ -350,7 +465,8 @@ class MachineController(
      * fenêtre d'appairage), et plus du tout si elle ne reconnaît plus ce téléphone.
      */
     private fun startReconnecting() {
-        if (reconnector?.isActive == true) return
+        // Pendant une association, l'ancienne machine n'est pas rejointe : sa liaison couperait celle de la nouvelle.
+        if (reconnector?.isActive == true || _pairingWith.value != null) return
         reconnector = scope.launch {
             val waits = listOf(2_000L, 5_000L, 10_000L, 20_000L)
             var attempt = 0
@@ -359,7 +475,7 @@ class MachineController(
                 attempt++
                 if (!foreground && !sessionOpen()) break
                 val address = _state.value.address
-                if (address.isBlank() || _state.value.connected || pairingLost) break
+                if (address.isBlank() || _state.value.connected || pairingLost || _pairingWith.value != null) break
                 if (!transport.hasPermissions() || !transport.isBluetoothOn()) continue
                 if (!transport.isBonded(address)) {
                     _state.update { it.copy(problem = text(R.string.problem_pairing_lost)) }
@@ -376,7 +492,7 @@ class MachineController(
         backgroundJob?.cancel()
         backgroundJob = scope.launch {
             delay(5_000)
-            while (sessionOpen()) delay(5_000)
+            while (busyOffScreen()) delay(2_000)
             if (!foreground) disconnect()
         }
     }
@@ -388,13 +504,43 @@ class MachineController(
         if (_state.value.address.isNotBlank()) _state.update { it.copy(connection = MachineState.Connection.OFFLINE, status = null, subStatus = null) }
     }
 
+    /**
+     * Lance l'association dans le scope de l'app : quitter l'écran ou tourner le téléphone ne la coupe pas en route.
+     * `before` arrête d'abord la recherche. Un second appui pendant ce temps est ignoré.
+     */
+    fun startPairing(found: FoundMachine, before: suspend () -> Unit = {}) {
+        if (!_pairingWith.compareAndSet(null, found.address)) return
+        reconnector?.cancel()
+        _pairingFailure.value = null
+        scope.launch {
+            try {
+                before()
+                if (!pair(found)) _pairingFailure.value = _state.value.problem ?: text(R.string.machine_unreachable)
+            } catch (e: java.io.IOException) {
+                // Stockage plein : la machine n'est pas retenue, l'app le dit au lieu de se taire.
+                android.util.Log.w("Infusion", "machine non enregistrée", e)
+                _state.update { it.copy(problem = text(R.string.msg_error)) }
+                _pairingFailure.value = text(R.string.msg_error)
+            } finally {
+                _pairingWith.value = null
+            }
+            // Association ratée : la machine d'avant, s'il y en a une, est rejointe comme après une coupure.
+            if (!_state.value.connected && _state.value.address.isNotBlank()) startReconnecting()
+        }
+    }
+
     /** Associe une machine trouvée par la recherche (la première fois, Android demande de confirmer). */
     suspend fun pair(found: FoundMachine): Boolean {
         val previous = _state.value.address
         val ok = connectTo(found.address, pairing = true, userInitiated = true)
         if (ok) {
             pairingLost = false
-            if (previous.isNotBlank() && previous != found.address) teas.forgetMachineSync()
+            if (previous.isNotBlank() && previous != found.address) {
+                teas.forgetMachineSync()
+                // Le minuteur retenu est celui de l'ancienne machine, qui le garde et le lancera seule.
+                if (scheduled.value?.let { clock() < it.startAt } == true) _timerMessage.value = text(R.string.timer_other_machine)
+                retainTimer(null)
+            }
             settings.setMachine(found.address, (transport.link.value as? Link.Ready)?.name ?: found.name)
             _state.update { it.copy(address = found.address, name = settings.settings.first().machineDisplayName) }
             // L'app d'origine sort ensuite du menu Bluetooth de la machine par trois « Retour ». Juste après la
@@ -419,6 +565,8 @@ class MachineController(
 
     private suspend fun connectTo(address: String, pairing: Boolean, userInitiated: Boolean): Boolean = connectLock.withLock {
         if (_state.value.connected && _state.value.address == address) return true
+        // Une autre machine a été associée pendant l'attente : celle-ci n'est plus la bonne.
+        if (!pairing && _state.value.address.isNotBlank() && _state.value.address != address) return false
         if (!transport.hasPermissions()) { _state.update { it.copy(problem = text(R.string.problem_permission)) }; return false }
         if (!transport.isBluetoothOn()) { _state.update { it.copy(problem = text(R.string.problem_bluetooth_off)) }; return false }
         // L'état relu sur une liaison précédente ne vaut plus pour celle-ci.
@@ -426,11 +574,16 @@ class MachineController(
         // Relève de la liaison précédente (autre machine) arrêtée : elle écrirait sur la nouvelle avant l'abonnement
         // et la couperait au bout de trois échecs. Le reconnecteur, lui, peut être l'appelant : il n'est pas touché.
         poller?.cancel()
+        keyMissingFor = null
+        fun failed(problem: UiText): Boolean {
+            // Android a dit pourquoi (machine qui a oublié ce téléphone) : c'est cette raison-là qui sert.
+            val why = if (keyMissingFor == address) text(R.string.problem_key_missing) else problem
+            _state.update { it.copy(connection = it.unlinked(), problem = why) }
+            return false
+        }
         try {
-            if (!transport.connect(address)) {
-                val reason = (transport.link.value as? Link.Lost)?.reason ?: text(R.string.link_no_answer)
-                _state.update { it.copy(connection = it.unlinked(), problem = text(R.string.problem_unreachable, reason)) }
-                return false
+            if (!connectWithRetry(address, tries = if (userInitiated) GESTURE_TRIES else 1)) {
+                return failed(text(R.string.problem_unreachable, (transport.link.value as? Link.Lost)?.reason ?: text(R.string.link_no_answer)))
             }
             val link = transport.link.value as? Link.Ready
             val fw = link?.firmware
@@ -439,7 +592,12 @@ class MachineController(
             if (!fw.isNullOrBlank()) settings.setMachineFirmware(fw) else if (otherMachine) settings.setMachineFirmware("")
             // Ordre de l'app d'origine : heure, puis abonnement (peut déclencher l'appairage), puis relève d'état.
             val greet = greets(pairing, userInitiated, greeted)
-            if (greet) transport.write(MakerOneProtocol.setTime(localEpochSeconds()))
+            // Un minuteur attend sur l'horloge de la machine, réglée avec lui : la remettre à l'heure entre-temps (changement
+            // d'heure, voyage) déplacerait son départ. Elle le sera à la première connexion après lui.
+            val waiting = !otherMachine && settings.scheduledBrew.first()?.let { clock() < it.startAt } == true
+            if (waiting) clockDue = clockDue || greet
+            // Écriture ratée : l'heure reste à faire, à la connexion suivante.
+            else if (greet || clockDue) clockDue = !setClock()
             when (transport.subscribe()) {
                 WriteResult.OK -> Unit
                 WriteResult.PairingNeeded -> {
@@ -447,16 +605,11 @@ class MachineController(
                     // Pendant une infusion acceptée (liaison perdue), un échec de sécurité peut être passager : la
                     // reprise continue jusqu'à la fin de la session, ensuite on n'essaie plus sans geste.
                     if (BrewRules.losesPairing(pairing, _brew.value)) pairingLost = true
-                    _state.update {
-                        it.copy(connection = it.unlinked(), problem = if (pairing)
-                            text(R.string.problem_pairing_first) else text(R.string.problem_pairing_lost))
-                    }
-                    return false
+                    return failed(if (pairing) text(R.string.problem_pairing_first) else text(R.string.problem_pairing_lost))
                 }
                 WriteResult.Failed -> {
                     transport.disconnect()
-                    _state.update { it.copy(connection = it.unlinked(), problem = text(R.string.problem_subscribe)) }
-                    return false
+                    return failed(text(R.string.problem_subscribe))
                 }
             }
             // La machine ne renvoie que son nom Bluetooth (générique) : gardé à part, il ne remplace jamais
@@ -474,8 +627,8 @@ class MachineController(
             }
             // Liaison retrouvée pendant une infusion (machine muette) : la session n'est plus « liaison perdue ».
             _brew.update { b -> if (b != null && !b.finished && b.linkDown) b.copy(linkDown = false, message = null) else b }
-            // App passée en arrière-plan pendant la connexion, sans infusion : on ne garde pas la liaison.
-            if (!foreground && !pairing && !sessionOpen()) {
+            // App passée en arrière-plan pendant la connexion, sans infusion ni envoi en cours : on ne garde pas la liaison.
+            if (!foreground && !pairing && !sessionOpen() && gate.current.value == null) {
                 poller?.cancel()
                 transport.disconnect()
                 _state.update { it.copy(connection = MachineState.Connection.OFFLINE, status = null, subStatus = null) }
@@ -498,18 +651,38 @@ class MachineController(
     }
 
     /**
+     * Une connexion Bluetooth échoue parfois aussitôt sans raison (le « 133 » d'Android) et réussit l'instant d'après.
+     * Sur un geste, elle est retentée ; un échec lent (machine éteinte ou loin) ne l'est pas.
+     */
+    private suspend fun connectWithRetry(address: String, tries: Int): Boolean {
+        repeat(tries) { attempt ->
+            if (attempt > 0) {
+                delay(RETRY_PAUSE_MS)
+                _state.update { it.copy(connection = MachineState.Connection.CONNECTING) }
+            }
+            val started = clock()
+            if (transport.connect(address)) return true
+            if (clock() - started > QUICK_FAILURE_MS || !transport.isBluetoothOn() || keyMissingFor == address) return false
+        }
+        return false
+    }
+
+    private suspend fun setClock(): Boolean =
+        transport.write(MakerOneProtocol.setTime(localEpochSeconds(Instant.ofEpochMilli(clock())))) == WriteResult.OK
+
+    /**
      * Relève d'état toutes les 3 s. La machine se tait pendant qu'elle infuse : pendant une infusion, son
      * silence est attendu (la session se clôt à son échéance) ; hors infusion, une minute de silence vaut
      * liaison perdue. 3 relèves de suite impossibles à envoyer aussi.
      */
     private fun startPolling() {
         poller?.cancel()
-        lastFrameAt = System.currentTimeMillis()
+        lastFrameAt = clock()
         poller = scope.launch {
             var failures = 0
             while (isActive) {
                 failures = if (transport.write(MakerOneProtocol.statusRequest()) == WriteResult.OK) 0 else failures + 1
-                val silence = System.currentTimeMillis() - lastFrameAt
+                val silence = clock() - lastFrameAt
                 if (failures >= MAX_POLL_FAILURES || (!sessionOpen() && silence > IDLE_SILENCE_MS)) {
                     android.util.Log.i("Infusion", "liaison tenue pour perdue (échecs $failures, silence ${silence / 1000} s)")
                     transport.disconnect()
@@ -528,21 +701,22 @@ class MachineController(
             while (isActive && sessionOpen()) {
                 delay(5_000)
                 val st = _state.value
-                val busy = st.connected && MachineTexts.isBrewing(st.status) && !(st.status == MachineTexts.BREWING && st.subStatus == MachineTexts.SUB_ENJOY)
-                _brew.update { it?.let { b -> BrewRules.onTick(b, System.currentTimeMillis(), lastFrameAt, busy) } }
+                val busy = st.connected && BrewRules.stillBrewing(st.status, st.subStatus)
+                _brew.update { it?.let { b -> BrewRules.onTick(b, clock(), lastFrameAt, busy) } }
             }
         }
     }
 
     private fun onFrame(f: Incoming) {
-        lastFrameAt = System.currentTimeMillis()
+        lastFrameAt = clock()
         responses.tryEmit(f)
         // Tout état d'au moins 5 octets décide, que sa longueur et sa somme soient justes ou non : elles ne sont que
         // notées (voir MakerOneProtocol.parse). Exiger des trames « valides » (0.1.16) ferait ignorer la fin d'une infusion.
         if (f is Incoming.Status) {
             _state.update { it.copy(status = f.status, subStatus = f.subStatus) }
-            _brew.update { it?.let { b -> BrewRules.onStatus(b, f.status, f.subStatus, System.currentTimeMillis()) } }
-            followTimerStart(f.status)
+            _brew.update { it?.let { b -> BrewRules.onStatus(b, f.status, f.subStatus, clock()) } }
+            followTimerStart(f.status, f.subStatus)
+            watchTimer(f.status)
         }
     }
 
@@ -551,34 +725,71 @@ class MachineController(
      * d'elle), elle suit cette infusion comme une infusion lancée depuis l'app (fenêtre, décompte depuis l'heure de
      * départ, notification), puis oublie le minuteur.
      */
-    private fun followTimerStart(status: Int) {
+    private fun followTimerStart(status: Int, sub: Int) {
         val t = scheduled.value ?: return
-        val now = System.currentTimeMillis()
-        if (status != MachineTexts.BREWING || _brew.value?.finished == false || !TimerPlan.isItsStart(t, now)) return
+        val now = clock()
+        if (status == MachineTexts.BREWING && sub == MachineTexts.SUB_ENJOY) {
+            // « Bonne dégustation » (5/30) est la fin d'une infusion : rien à suivre. Celle du minuteur, si elle a eu le
+            // temps de se faire : il est oublié, un thé lancé ensuite sur la machine n'est pas pris pour lui.
+            if (now >= t.startAt + t.steepSeconds * 1000L) scope.launch { retainTimer(null) }
+            return
+        }
+        if (status != MachineTexts.BREWING || sessionOpen() || !TimerPlan.isItsStart(t, now)) return
         val session = BrewSession(t.name, t.temperature, t.waterMl, MachineLimits.roundSteep(t.steepSeconds), teaId = t.teaId, commandSent = true)
         _brew.value = BrewRules.onAccepted(session, minOf(now, maxOf(t.startAt, now - TimerPlan.FOLLOW_WINDOW_MS)), brewing = true)
         startSessionWatch()
-        scope.launch { settings.setScheduledBrew(null) }
+        scope.launch { retainTimer(null) }
+    }
+
+    /** Minuteur retenu et machine en veille avant l'heure, deux relevés de suite : elle ne l'affiche plus (voir [timerGone]). */
+    private fun watchTimer(status: Int) {
+        val t = scheduled.value
+        val waiting = t != null && clock() < t.startAt
+        standbyReads = if (waiting && TimerRules.check(status) == TimerRules.Check.NONE) standbyReads + 1 else 0
+        if (!waiting || TimerRules.check(status) == TimerRules.Check.SET) _timerGone.value = false
+        else if (standbyReads >= TimerRules.STANDBY_READS) _timerGone.value = true
+    }
+
+    /** Retient le minuteur (ou l'oublie). Stockage plein : c'est noté, sans contredire ce que la machine a accepté. */
+    private suspend fun retainTimer(t: ScheduledBrew?) {
+        try { settings.setScheduledBrew(t) } catch (e: java.io.IOException) { android.util.Log.w("Infusion", "minuteur non enregistré", e) }
     }
 
     /**
      * Minuteur (comme l'app BRU 1.13.1) : la machine est relue (pas de minuteur déjà réglé, pas d'infusion en cours),
      * remise à l'heure (elle part sur son horloge), puis reçoit la commande d'infusion de type « minuteur » avec l'heure
      * et la minute de départ ; armé, elle passe à l'état « minuteur » (7), relu jusqu'à 4 fois. Renvoie null s'il est
-     * réglé (et retenu), sinon ce qui ne va pas.
+     * réglé (et retenu), sinon ce qui ne va pas ; l'issue reste aussi dans [timerOutcome]. Accepté, mais jamais relu (la
+     * machine se tait) : il est retenu quand même, et l'app dit de regarder l'écran de la machine.
      */
-    suspend fun scheduleBrew(name: String, temperature: Int, waterMl: Int, steepSeconds: Int, teaId: Long?, hour: Int, minute: Int): UiText? =
-        gate.run(MachineOp.TIMER, text(R.string.machine_busy)) { armTimer(name, temperature, waterMl, steepSeconds, teaId, hour, minute) }
+    suspend fun scheduleBrew(name: String, temperature: Int, waterMl: Int, steepSeconds: Int, teaId: Long?, hour: Int, minute: Int): UiText? {
+        val why = try {
+            gate.run(MachineOp.TIMER, text(R.string.machine_busy)) { armTimer(name, temperature, waterMl, steepSeconds, teaId, hour, minute) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("Infusion", "réglage du minuteur interrompu par une erreur", e)
+            text(R.string.timer_no_answer)
+        }
+        _timerOutcome.value = if (why == null) TimerOutcome.Set else TimerOutcome.Failed(why)
+        return why
+    }
 
     private suspend fun armTimer(name: String, temperature: Int, waterMl: Int, steepSeconds: Int, teaId: Long?, hour: Int, minute: Int): UiText? {
         if (_brew.value?.finished == false) return text(R.string.timer_busy_brewing)
+        if (TimerPlan.tooSoon(clock(), hour, minute)) return text(R.string.timer_too_soon)
         if (!ensureConnected(userInitiated = true)) return _state.value.problem ?: text(R.string.machine_unreachable)
-        when (readStatus()?.status) {
-            MachineTexts.ALARM_TIMER -> return text(R.string.timer_already)
-            MachineTexts.BREWING, MachineTexts.DISPENSING -> return text(R.string.timer_busy_brewing)
-        }
-        if (transport.write(MakerOneProtocol.setTime(localEpochSeconds())) != WriteResult.OK) return text(R.string.timer_clock_failed)
+        val before = readStatus()
+        if (before?.status == MachineTexts.ALARM_TIMER) return text(R.string.timer_already)
+        if (BrewRules.stillBrewing(before?.status, before?.subStatus)) return text(R.string.timer_busy_brewing)
+        if (!setClock()) return text(R.string.timer_clock_failed)
         delay(200)
+        // Heure de départ fixée avant l'envoi : relue après, elle passerait à « demain » si la minute tombe entre les deux.
+        // La connexion a pris du temps : le départ peut être devenu trop proche.
+        val now = clock()
+        if (TimerPlan.tooSoon(now, hour, minute)) return text(R.string.timer_too_soon)
+        val startAt = TimerPlan.startAt(now, hour, minute)
+        val (machineHour, machineMinute) = TimerPlan.machineClock(now, startAt)
         val st = _state.value
         val codes = BrewCodes(
             MakerOneProtocol.temperatureCode(temperature),
@@ -586,42 +797,84 @@ class MachineController(
             MakerOneProtocol.waterCode(waterMl, st.supportsHalfWater),
         )
         val identity = if (st.supportsExtended) BrewIdentity(MakerOneProtocol.installId8(settings.installId()), name) else null
-        val result = sendAndAwait(MakerOneProtocol.alarm(codes, identity, hour, minute)) { it is Incoming.BrewResult || it is Incoming.PresetResult }
+        val result = sendAndAwait(MakerOneProtocol.alarm(codes, identity, machineHour, machineMinute)) { it is Incoming.BrewResult || it is Incoming.PresetResult }
         when (result) {
-            null -> return text(R.string.timer_no_answer)
             is Incoming.BrewResult -> MachineTexts.brewResult(result.code)?.let { return it }
             is Incoming.PresetResult -> MachineTexts.presetResult(result.code)?.let { return text(R.string.brew_refused_preset, it) }
+            // Réponse perdue : l'écran de la machine dit quand même si le minuteur est réglé (il ne l'était pas avant).
+            null -> if (before == null) return text(R.string.timer_no_answer)
             else -> Unit
         }
-        repeat(4) {
-            delay(500)
-            if (readStatus()?.status == MachineTexts.ALARM_TIMER) {
-                val startAt = TimerPlan.startAt(System.currentTimeMillis(), hour, minute)
-                settings.setScheduledBrew(ScheduledBrew(name, temperature, waterMl, MachineLimits.steepDurations[codes.time], teaId, hour, minute, startAt))
-                return null
-            }
+        suspend fun retain() {
+            standbyReads = 0
+            _timerGone.value = false
+            _timerMessage.value = null
+            // Durée et eau réellement envoyées (un firmware ancien n'a que des pas de 50 ml).
+            retainTimer(ScheduledBrew(name, temperature, MakerOneProtocol.waterMl(codes.water), MachineLimits.steepDurations[codes.time], teaId, hour, minute, startAt))
         }
-        return text(R.string.timer_not_confirmed)
+        // La machine montre-t-elle un autre écran à la dernière relecture ? Muette, elle ne dit pas que le minuteur n'y est
+        // pas ; encore en veille à la première seulement, elle n'avait peut-être pas fini de changer d'écran.
+        var otherScreen = false
+        repeat(if (result == null) 2 else 4) {
+            delay(500)
+            val seen = readStatus()?.status
+            if (seen == MachineTexts.ALARM_TIMER) { retain(); return null }
+            otherScreen = seen != null
+        }
+        return when {
+            result == null -> text(R.string.timer_no_answer)
+            otherScreen -> text(R.string.timer_not_confirmed)
+            // Accepté : l'eau chaude partira sans doute à l'heure. L'accueil le montre, et permet de l'annuler.
+            else -> { retain(); text(R.string.timer_unverified) }
+        }
     }
 
     /**
      * Annule le minuteur : comme l'app BRU, un appui sur le bouton droit de la machine (contrôle 70, réponse 71), puis
-     * relecture : plus à l'état « minuteur », il est annulé. Hors de portée, il reste réglé (la machine démarrera).
+     * relecture. Le bouton ne part que vers l'écran « minuteur » (ailleurs, « OK » pourrait lancer autre chose), et rien
+     * n'est dit annulé sans que la machine revienne en veille : sinon l'eau chaude partirait à l'heure, sans personne.
      */
-    suspend fun cancelSchedule(): UiText = gate.run(MachineOp.TIMER, text(R.string.machine_busy)) {
-        if (!ensureConnected(userInitiated = true)) return@run text(R.string.timer_cancel_unreachable)
-        if (readStatus()?.status != MachineTexts.ALARM_TIMER) {
-            // Plus de minuteur sur la machine (annulé sur elle, ou déjà parti) : rien à envoyer.
-            settings.setScheduledBrew(null)
-            return@run text(R.string.timer_cancelled)
+    suspend fun cancelSchedule(): UiText {
+        val said = try {
+            gate.run(MachineOp.TIMER_CANCEL, text(R.string.machine_busy)) { cancelTimer() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("Infusion", "annulation du minuteur interrompue par une erreur", e)
+            text(R.string.timer_cancel_unknown)
+        }
+        _timerMessage.value = said
+        return said
+    }
+
+    private suspend fun timerCheck() = readStatus().let { TimerRules.check(it?.status, it?.subStatus) }
+
+    private suspend fun cancelTimer(): UiText {
+        if (!ensureConnected(userInitiated = true)) return text(R.string.timer_cancel_unreachable)
+        var seen = timerCheck()
+        // « En veille » se vérifie : un relevé de trop, et le minuteur serait oublié alors qu'il tient toujours.
+        if (seen == TimerRules.Check.NONE) { delay(500); seen = timerCheck() }
+        when (seen) {
+            TimerRules.Check.NO_ANSWER -> return text(R.string.timer_cancel_unknown)
+            TimerRules.Check.BREWING -> return text(R.string.timer_cancel_brewing)
+            TimerRules.Check.OTHER -> return text(R.string.timer_cancel_other)
+            TimerRules.Check.NONE -> { retainTimer(null); return text(R.string.timer_cancel_none) }
+            TimerRules.Check.SET -> Unit
         }
         sendAndAwait(MakerOneProtocol.control(MakerOneProtocol.BUTTON_OK), timeoutMs = 3_000L) { it is Incoming.ControlResult }
-        delay(500)
-        val after = readStatus()?.status
-        if (after != null && after != MachineTexts.ALARM_TIMER) {
-            settings.setScheduledBrew(null)
-            text(R.string.timer_cancelled)
-        } else text(R.string.timer_cancel_refused)
+        for (attempt in 1..3) {
+            delay(500)
+            seen = timerCheck()
+            // Un autre écran (menu, avertissement) ou un silence ne dit pas que le minuteur est parti : relire.
+            if (seen == TimerRules.Check.NONE || seen == TimerRules.Check.BREWING) break
+        }
+        return when (seen) {
+            TimerRules.Check.SET -> text(R.string.timer_cancel_refused)
+            TimerRules.Check.NO_ANSWER -> text(R.string.timer_cancel_unknown)
+            TimerRules.Check.BREWING -> text(R.string.timer_cancel_brewing)
+            TimerRules.Check.OTHER -> text(R.string.timer_cancel_unverified)
+            TimerRules.Check.NONE -> { retainTimer(null); text(R.string.timer_cancelled) }
+        }
     }
 
     /**
@@ -658,6 +911,25 @@ class MachineController(
             val s = updateSession(id) { b -> if (b.finished) b else b.copy(error = why, problem = BrewProblem.OFFLINE, finished = true) }
             return why.takeIf { s?.error === why }
         }
+        // Un minuteur attend sur la machine : une infusion lancée par-dessus le perdrait sans le dire, avec le thé déjà
+        // préparé pour lui. Relue quand l'app en retient un, ou quand l'état n'est pas encore connu (juste après la
+        // connexion). Un minuteur que la machine a cessé d'afficher (voir [timerGone]) ne retient plus rien.
+        val expected = scheduled.value?.let { clock() < it.startAt } == true && !_timerGone.value
+        val known = _state.value.let { it.status to it.subStatus }
+        val (screen, sub) = if (expected || known.first == null) readStatus().let { it?.status to it?.subStatus } else known
+        val seen = TimerRules.check(screen, sub)
+        val stop = when {
+            seen == TimerRules.Check.NO_ANSWER -> text(R.string.brew_no_answer_retry) to BrewProblem.OFFLINE
+            seen == TimerRules.Check.SET -> text(R.string.brew_timer_waiting) to BrewProblem.NOT_READY
+            expected && seen == TimerRules.Check.BREWING -> text(R.string.brew_machine_busy) to BrewProblem.NOT_READY
+            expected && seen == TimerRules.Check.OTHER -> text(R.string.brew_timer_unsure) to BrewProblem.NOT_READY
+            else -> null
+        }
+        if (stop != null) {
+            val (why, problem) = stop
+            val s = updateSession(id) { b -> if (b.finished) b else b.copy(error = why, problem = problem, finished = true) }
+            return why.takeIf { s?.error === why }
+        }
         val st = _state.value
         val codes = BrewCodes(
             MakerOneProtocol.temperatureCode(temperature),
@@ -669,7 +941,7 @@ class MachineController(
         // seul coup, contre un « Arrêter » touché au même moment (il voit alors que la commande part et l'arrête).
         // Durée et eau réellement envoyées (un firmware ancien n'a que des pas de 50 ml : 125 ml partent en 150 ml).
         val sending = updateSession(id) { b ->
-            if (b.finished) b else b.copy(steepSeconds = MachineLimits.steepDurations[codes.time], waterMl = MakerOneProtocol.waterMl(codes.water), commandSent = true)
+            if (b.finished) b else b.copy(steepSeconds = MachineLimits.steepDurations[codes.time], waterMl = MakerOneProtocol.waterMl(codes.water), commandSent = true, sentAt = clock())
         }
         if (sending == null || sending.finished) return null
         val result = sendAndAwait(MakerOneProtocol.brew(codes, identity)) { it is Incoming.BrewResult || it is Incoming.PresetResult }
@@ -685,12 +957,19 @@ class MachineController(
             result is Incoming.BrewResult && result.code == 16 -> BrewProblem.NOT_READY
             else -> BrewProblem.REFUSED
         }
+        // Minuteur retenu que la machine n'affichait plus (en veille avant l'envoi), ou dont l'heure est passée : cette
+        // infusion n'est pas la sienne, elle ne doit pas être suivie une seconde fois à sa place.
+        val timerOver = scheduled.value?.let { seen == TimerRules.Check.NONE || clock() >= it.startAt } == true
         if (error != null) {
+            // Réponse perdue : l'infusion est peut-être partie, et c'est celle-ci. Un refus, lui, ne dit rien du minuteur,
+            // que la machine sert peut-être à l'instant.
+            if (result == null && timerOver && seen != TimerRules.Check.BREWING) retainTimer(null)
             val s = updateSession(id) { BrewRules.onRefused(it, error, problem) }
             return error.takeIf { s?.error === error }
         }
         // Acceptation : seulement pour cette session, et pas si l'utilisateur l'a arrêtée entre-temps.
-        val s = updateSession(id) { BrewRules.onAccepted(it, System.currentTimeMillis()) }
+        val s = updateSession(id) { BrewRules.onAccepted(it, clock()) }
+        if (timerOver) retainTimer(null)
         if (s != null && s.accepted && !s.finished) {
             startSessionWatch()
             // « Refaire » n'est qu'un confort : une écriture des réglages impossible (stockage plein) ne fait pas passer
@@ -721,8 +1000,9 @@ class MachineController(
             st == null -> fail(text(R.string.brew_no_answer_retry))
             // « Bonne dégustation » (5/30) : fin de cette infusion-ci ou de la précédente, on ne sait pas. Rien n'est renvoyé.
             st.status == MachineTexts.BREWING && st.subStatus == MachineTexts.SUB_ENJOY -> fail(text(R.string.brew_retry_enjoy))
-            st.status == MachineTexts.BREWING && b.problem == BrewProblem.NO_ANSWER -> {
-                val s = updateSession(b.id) { BrewRules.onAccepted(it, System.currentTimeMillis(), brewing = true) }
+            // Partie à l'envoi de la commande, pas à cette relecture ; trop vieille pour être celle-là, c'en est une autre.
+            st.status == MachineTexts.BREWING && b.problem == BrewProblem.NO_ANSWER && clock() <= b.sentAt + (b.steepSeconds + BrewSession.MARGIN_S) * 1000L -> {
+                val s = updateSession(b.id) { BrewRules.onAccepted(it, it.sentAt, brewing = true) }
                 if (s != null && s.accepted && !s.finished) startSessionWatch()
                 null
             }
@@ -741,12 +1021,22 @@ class MachineController(
         val id = _brew.value?.id ?: return
         val before = updateSession(id) { BrewRules.onStopBeforeSend(it) }
         if (before == null || before.finished) return
-        val sent = transport.write(MakerOneProtocol.cancel()) == WriteResult.OK
-        // La machine s'est tue en infusant : le silence se compte d'ici, sinon la relève suivante (hors infusion)
-        // tiendrait aussitôt la liaison pour perdue.
-        if (sent) lastFrameAt = System.currentTimeMillis()
-        val after = updateSession(id) { BrewRules.onStopSent(it, sent) }
-        if (sent && after != null) scope.launch { confirmStopped(id) }
+        // Dit avant que la session se close : le service et la liaison attendent alors la relecture au lieu de s'arrêter.
+        _stopping.value = id
+        var checking = false
+        try {
+            val sent = transport.write(MakerOneProtocol.cancel()) == WriteResult.OK
+            // La machine s'est tue en infusant : le silence se compte d'ici, sinon la relève suivante (hors infusion)
+            // tiendrait aussitôt la liaison pour perdue.
+            if (sent) lastFrameAt = clock()
+            val after = updateSession(id) { BrewRules.onStopSent(it, sent) }
+            if (sent && after != null) {
+                checking = true
+                scope.launch { try { confirmStopped(id) } finally { _stopping.value = null } }
+            }
+        } finally {
+            if (!checking) _stopping.value = null
+        }
     }
 
     /**
@@ -760,8 +1050,8 @@ class MachineController(
         for (attempt in 1..2) {
             delay(STOP_CHECK_MS)
             if (_brew.value?.id != id) return
-            check = readStatus().let { BrewRules.stopCheck(it?.status, it?.subStatus) }
-            if (check != BrewRules.StopCheck.STILL_BREWING) break
+            check = BrewRules.lastWord(check, readStatus().let { BrewRules.stopCheck(it?.status, it?.subStatus) })
+            if (check == BrewRules.StopCheck.STOPPED) break
         }
         updateSession(id) { BrewRules.onStopChecked(it, check) }
     }
@@ -922,7 +1212,7 @@ class MachineController(
     suspend fun rename(name: String): UiText {
         val n = name.trim().take(MachineLimits.NAME_MAX)
         if (n.isEmpty()) return text(R.string.rename_empty)
-        settings.setMachineName(n)
+        try { settings.setMachineName(n) } catch (e: java.io.IOException) { android.util.Log.w("Infusion", "nom non enregistré", e); return text(R.string.msg_error) }
         _state.update { it.copy(name = n) }
         if (!_state.value.connected) return text(R.string.rename_offline, n)
         if (!_state.value.supportsNickname && _state.value.firmware != null) return text(R.string.rename_old_firmware, n)
@@ -930,8 +1220,18 @@ class MachineController(
         else text(R.string.rename_failed, n)
     }
 
-    /** « Mettre à l'heure » (geste de l'utilisateur). */
-    suspend fun syncClock(): Boolean = ensureConnected() && transport.write(MakerOneProtocol.setTime(localEpochSeconds())) == WriteResult.OK
+    /**
+     * « Mettre à l'heure » (geste de l'utilisateur). Pas tant qu'un minuteur attend sur l'horloge de la machine : la changer
+     * déplacerait son départ. Elle est alors réglée à la première connexion après lui. Renvoie le message à afficher.
+     */
+    suspend fun syncClock(): UiText {
+        if (!ensureConnected()) return text(R.string.machine_unreachable)
+        if (scheduled.value?.let { clock() < it.startAt } == true && !_timerGone.value) {
+            clockDue = true
+            return text(R.string.machine_clock_after_timer)
+        }
+        return text(if (setClock()) R.string.machine_clock_done else R.string.machine_unreachable)
+    }
 
     private suspend fun sendAndAwait(frame: ByteArray, timeoutMs: Long = RESPONSE_TIMEOUT_MS, match: (Incoming) -> Boolean): Incoming? {
         // Abonnement à la réponse AVANT l'envoi (démarrage immédiat), pour ne pas la manquer.
@@ -954,6 +1254,10 @@ class MachineController(
         private const val RESPONSE_TIMEOUT_MS = 5_000L
         /** Attente avant de relire la machine après un arrêt (comme l'app BRU). */
         private const val STOP_CHECK_MS = 3_000L
+        /** Essais de connexion sur un geste, quand l'échec est immédiat. */
+        private const val GESTURE_TRIES = 3
+        private const val RETRY_PAUSE_MS = 500L
+        private const val QUICK_FAILURE_MS = 5_000L
 
         /**
          * Mise à l'heure et lecture des réglages (42) à cette connexion : à l'association, sur un geste, ou à la

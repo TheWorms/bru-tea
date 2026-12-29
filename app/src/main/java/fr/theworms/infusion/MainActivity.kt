@@ -14,7 +14,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.theworms.infusion.data.AppSettings
 import fr.theworms.infusion.ui.InfusionAppUi
 import fr.theworms.infusion.ui.theme.InfusionTheme
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -23,14 +22,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val container = (application as InfusionApp).container
         // Confirmation demandée par Android pour une mise à jour : ouverte une seule fois, app au premier plan,
-        // et pas pendant une infusion (l'installation tuerait l'app et son suivi).
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                container.updater.confirmation.collect { pending ->
-                    if (pending != null) container.machine.brew.first { it == null || it.finished }
-                    if (pending != null) container.updater.takeConfirmation()?.let { confirm ->
-                        runCatching { startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                            .onFailure { container.updater.onInstallFailed(text(R.string.install_window_failed)) }
+        // et pas pendant une infusion ou un échange avec la machine (l'installation fermerait l'app au milieu).
+        container.updater?.let { updater ->
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    updater.confirmation.collect { pending ->
+                        if (pending != null) container.machine.awaitIdle()
+                        if (pending != null) updater.takeConfirmation()?.let { confirm ->
+                            runCatching { startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                .onFailure { updater.onInstallFailed(text(R.string.install_window_failed)) }
+                        }
                     }
                 }
             }
@@ -47,10 +48,10 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val container = (application as InfusionApp).container
         container.machine.onForeground()
-        container.updater.onForeground()
+        container.updater?.onForeground()
         // À chaque ouverture : nouvelle version de l'app ? base de thés changée ?
-        container.appScope.launch { container.updater.checkIfStale() }
-        container.appScope.launch { container.catalog.refreshOnOpen() }
+        container.updater?.let { u -> container.appScope.launch { u.checkIfStale() } }
+        container.appScope.launch { container.catalog.refreshOnOpen(container.database.teas()) }
     }
 
     override fun onStop() {

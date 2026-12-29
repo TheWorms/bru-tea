@@ -33,6 +33,12 @@ class ConnectionTextsTest {
         assertEquals(pairingLost, ConnectionTexts.homeHint(Connection.OFFLINE, bluetoothOn = true, problem = pairingLost))
         assertNull(ConnectionTexts.homeHint(Connection.OFFLINE, bluetoothOn = true, problem = unreachable))
         assertNull(ConnectionTexts.homeHint(Connection.OFFLINE, bluetoothOn = true, problem = null))
+        // Sans machine : à quoi sert l'app, et ce qui marche quand même.
+        assertEquals(text(R.string.home_no_machine_hint), ConnectionTexts.homeHint(Connection.NONE, bluetoothOn = true, problem = null))
+        // Oublié par la machine, dit par Android : même pastille, avec la marche à suivre.
+        val key = text(R.string.problem_key_missing)
+        assertEquals(R.string.pill_pairing_lost, ConnectionTexts.pillLabel(Connection.OFFLINE, bluetoothOn = true, problem = key))
+        assertEquals(key, ConnectionTexts.whyNoBrew(Connection.OFFLINE, bluetoothOn = true, problem = key))
         // Premier appairage raté : la consigne reste affichée.
         val first = text(R.string.problem_pairing_first)
         assertEquals(first, ConnectionTexts.homeHint(Connection.NONE, bluetoothOn = true, problem = first))

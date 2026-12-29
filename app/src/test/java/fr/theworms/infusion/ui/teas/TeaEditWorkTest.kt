@@ -2,6 +2,7 @@ package fr.theworms.infusion.ui.teas
 
 import android.os.Looper
 import androidx.lifecycle.SavedStateHandle
+import fr.theworms.infusion.data.Tea
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -58,6 +59,25 @@ class TeaEditWorkTest {
         assertFalse(work.photoFromCatalog)
         assertEquals("", work.photoCredit)
         assertEquals(emptyList<String>(), work.newPhotos)
+    }
+
+    @Test fun `photo de la base remplacée pendant la saisie - reprise à la relecture, sauf si elle a été changée ici`() {
+        fun tea(path: String?) = Tea(id = 3, name = "Assam", temperature = 95, waterMl = 250, steepSeconds = 180, photoPath = path, photoSource = "assam.webp")
+        val work = TeaEditWork(SavedStateHandle())
+        work.reread(tea("/photos/a.webp"))
+        work.showStoredPhoto("/photos/a.webp")
+        work.reread(tea("/photos/b.webp"))
+        assertEquals("/photos/b.webp", work.photo)
+        assertTrue(work.photoIsStored)
+        // Photo choisie ici : gardée.
+        work.setPhoto("/photos/mienne.webp", fromCatalog = false, credit = "")
+        work.reread(tea("/photos/c.webp"))
+        assertEquals("/photos/mienne.webp", work.photo)
+        // Photo retirée ici : elle ne revient pas.
+        work.takeNewPhotos()
+        work.showStoredPhoto(null)
+        work.reread(tea("/photos/c.webp"))
+        assertNull(work.photo)
     }
 
     @Test fun `photos ajoutées rendues une seule fois, la photo reste sur la fiche`() {

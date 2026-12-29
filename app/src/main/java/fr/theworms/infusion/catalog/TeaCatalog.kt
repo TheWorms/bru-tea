@@ -71,9 +71,19 @@ class TeaCatalog(private val context: Context, private val http: okhttp3.OkHttpC
         )
     } }
 
-    /** À chaque ouverture de l'app : la base a-t-elle changé sur GitHub ? (au plus une fois par minute). */
-    suspend fun refreshOnOpen(minIntervalMs: Long = 60_000L) {
-        if (!_status.value.busy && System.currentTimeMillis() - lastAttempt > minIntervalMs) refresh()
+    /** Version de la base dont les photos ont été reprises en dernier. */
+    private val photosFile = File(dir, "photos.txt")
+
+    /**
+     * À chaque ouverture de l'app : la base a-t-elle changé sur GitHub ? (au plus une fois par minute). Si oui, les photos
+     * venues d'elle sont vérifiées aussi : une photo remplacée sous le même nom porterait sinon le crédit de la nouvelle.
+     */
+    suspend fun refreshOnOpen(dao: TeaDao, minIntervalMs: Long = 60_000L) {
+        if (_status.value.busy || System.currentTimeMillis() - lastAttempt <= minIntervalMs) return
+        val s = refresh()
+        if (s.error != null || s.version.isBlank()) return
+        val done = withContext(Dispatchers.IO) { runCatching { photosFile.readText().trim() }.getOrDefault("") }
+        if (done != s.version) refreshPhotos(dao)
     }
 
     @Volatile private var lastAttempt = 0L
@@ -125,6 +135,9 @@ class TeaCatalog(private val context: Context, private val http: okhttp3.OkHttpC
 
     fun suggest(typed: String): List<CatalogEntry> = Catalog.suggest(entries, typed)
 
+    /** Fiches qui ont une photo, pour la liste des crédits. */
+    fun withPhoto(): List<CatalogEntry> = entries.filter { it.photo != null && it.photoCredit.isNotBlank() }
+
     fun entry(id: String): CatalogEntry? = entries.firstOrNull { it.id == id }
 
     /** Télécharge la photo d'une fiche (1200 px) dans les fichiers de l'app ; null si elle manque ou dépasse 2 Mo. */
@@ -147,6 +160,8 @@ class TeaCatalog(private val context: Context, private val http: okhttp3.OkHttpC
     suspend fun refreshPhotos(dao: TeaDao, replaceUnknown: Boolean = false): Int = withContext(Dispatchers.IO) { lock.withLock {
         _status.value = _status.value.copy(busy = true)
         var replaced = 0
+        // Réseau perdu ou serveur en panne : les photos qui manquent seront reprises à la prochaine ouverture.
+        var unfinished = false
         try {
             for (tea in dao.withCatalogPhoto()) {
                 val old = tea.photoPath ?: continue
@@ -171,8 +186,12 @@ class TeaCatalog(private val context: Context, private val http: okhttp3.OkHttpC
                             if (dao.setCatalogPhoto(tea.id, old, path, rel, newEtag) == 1) replaced++ else File(path).delete()
                         }
                     }
-                }.onFailure { android.util.Log.w("Infusion", "photo de « ${tea.name} » pas mise à jour", it) }
+                }.onFailure {
+                    if (it !is CatalogException || it.passing) unfinished = true
+                    android.util.Log.w("Infusion", "photo de « ${tea.name} » pas mise à jour", it)
+                }
             }
+            if (!unfinished && _status.value.version.isNotBlank()) runCatching { dir.mkdirs(); photosFile.writeText(_status.value.version) }
         } finally {
             _status.value = _status.value.copy(busy = false, photosUpdated = replaced)
         }
@@ -199,7 +218,7 @@ class TeaCatalog(private val context: Context, private val http: okhttp3.OkHttpC
         val request = Request.Builder().url(url).apply { if (etag != null) header("If-None-Match", etag) }.build()
         http.newCall(request).execute().use { resp ->
             if (resp.code == 304) return null to etag
-            if (!resp.isSuccessful) throw CatalogException(Catalog.httpError(resp.code, url.substringAfterLast('/')))
+            if (!resp.isSuccessful) throw CatalogException(Catalog.httpError(resp.code, url.substringAfterLast('/')), passing = resp.code != 404)
             val body = resp.body ?: throw CatalogException(text(R.string.catalog_empty_reply))
             val length = body.contentLength()
             if (length > maxBytes) throw CatalogException(text(R.string.catalog_too_big_kb, (length / 1000).toInt()))
@@ -218,7 +237,8 @@ class TeaCatalog(private val context: Context, private val http: okhttp3.OkHttpC
         }
     }
 
-    private class CatalogException(val uiText: UiText) : IOException()
+    /** `passing` : le serveur peut répondre mieux plus tard (trop de demandes, panne). */
+    private class CatalogException(val uiText: UiText, val passing: Boolean = false) : IOException()
 
     private companion object {
         const val MAX_PHOTO_BYTES = 2_000_000

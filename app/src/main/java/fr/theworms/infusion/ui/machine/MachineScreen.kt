@@ -1,5 +1,6 @@
 package fr.theworms.infusion.ui.machine
 
+import fr.theworms.infusion.text.displayedLanguage
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
@@ -30,6 +31,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,10 +86,12 @@ import fr.theworms.infusion.ui.components.TeaPhoto
 import fr.theworms.infusion.ui.components.infusionCard
 import fr.theworms.infusion.ui.components.specLine
 import fr.theworms.infusion.ui.update.rememberUpdateInstaller
+import fr.theworms.infusion.update.Updater
 import fr.theworms.infusion.ui.theme.Accent
 import fr.theworms.infusion.ui.theme.Infusion
 import fr.theworms.infusion.ui.theme.NavDisplay
 import fr.theworms.infusion.ui.theme.ThemeMode
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -98,7 +103,7 @@ private enum class Spot { STATUS, NAME, PRESETS, CLOCK }
 private data class Info(val spot: Spot, val text: UiText)
 
 @Composable
-fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> Unit, onRequestPermissions: () -> Unit) {
+fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> Unit, onRequestPermissions: () -> Unit, onAbout: () -> Unit = {}) {
     val c = Infusion.colors
     val scope = rememberCoroutineScope()
     val machine = container.machine
@@ -139,7 +144,8 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
     val clipLabel = stringResource(R.string.clip_machine_reply)
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp),
+        // Clavier ouvert (nom de la machine) : la page défile au-dessus de lui.
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Card {
@@ -167,7 +173,7 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
             state.problem?.let {
                 Text(it.asString(), style = MaterialTheme.typography.bodyMedium, color = c.heatInk, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when {
                     !machine.hasPermissions() -> SmallAction(stringResource(R.string.machine_allow_bluetooth), filled = true, onClick = onRequestPermissions)
                     state.connection == Connection.NONE -> SmallAction(stringResource(R.string.machine_pair), filled = true, onClick = onPair)
@@ -217,7 +223,7 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SmallAction(stringResource(R.string.machine_add_tea), filled = false, enabled = onMachine.size < MachineLimits.PRESETS && all.any { !it.onMachine }) { picking = true }
                 SmallAction(stringResource(R.string.machine_sync), filled = true, enabled = !busy && state.connected) { confirmSync = true }
             }
@@ -282,8 +288,10 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
             }
             Label(stringResource(R.string.machine_units))
             Segmented(listOf(true to "°C · ml", false to "°F · oz"), settings.metric, { metric ->
-                changeSetup { machine.changeSetup(metric = metric) }
-            }, enabled = canChange)
+                // Sans machine connectée, le choix vaut pour l'app ; à la connexion, celui de la machine reprend la main.
+                if (state.connected) changeSetup { machine.changeSetup(metric = metric) }
+                else container.appScope.launch { container.settings.setMetric(metric) }
+            }, enabled = canChange || state.connection == Connection.NONE || state.connection == Connection.OFFLINE)
             Text(
                 when {
                     setupBusy -> stringResource(R.string.machine_sending)
@@ -295,7 +303,7 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
             )
             SettingRow(R.drawable.ic_clock, stringResource(R.string.machine_clock), stringResource(R.string.machine_clock_detail)) {
                 SmallAction(stringResource(R.string.machine_clock_set), filled = false, enabled = state.connected && !busy) {
-                    run(Spot.CLOCK) { text(if (machine.syncClock()) R.string.machine_clock_done else R.string.machine_unreachable) }
+                    run(Spot.CLOCK) { machine.syncClock() }
                 }
             }
             Feedback(busySpot == Spot.CLOCK, info.at(Spot.CLOCK))
@@ -314,9 +322,12 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
                 onDismissRequest = { confirmSync = false },
                 title = { Text(stringResource(R.string.sync_confirm_title)) },
                 text = {
+                    // Machine muette sur ses réglages : l'envoi les écrit avec le nombre de préréglages, donc il les change peut-être.
+                    val setup = if (state.setup == null) stringResource(R.string.sync_confirm_setup, stringResource(appLanguage.nameRes), if (settings.metric) "°C · ml" else "°F · oz") else null
                     Text(
-                        if (n == 0) stringResource(R.string.sync_confirm_none)
-                        else pluralStringResource(R.plurals.sync_confirm, n, n)
+                        listOfNotNull(
+                            if (n == 0) stringResource(R.string.sync_confirm_none) else pluralStringResource(R.plurals.sync_confirm, n, n), setup,
+                        ).joinToString("\n\n")
                     )
                 },
                 confirmButton = { TextButton(onClick = { confirmSync = false; run(Spot.PRESETS) { machine.syncPresets() } }) { Text(stringResource(R.string.action_replace), color = c.danger) } },
@@ -401,8 +412,8 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
             val status by container.catalog.status.collectAsStateWithLifecycle()
             val teaDao = container.database.teas()
             var askUnknown by rememberSaveable { mutableStateOf(false) }
-            // Langue de l'app, suivie (pas Locale.getDefault(), que l'écran ne voit pas changer).
-            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+            // Langue affichée, pas celle du téléphone : un téléphone allemand montre l'app en anglais.
+            val locale = if (displayedLanguage() == MachineLanguage.FR) java.util.Locale.FRENCH else java.util.Locale.ENGLISH
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when {
@@ -449,8 +460,17 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
                     containerColor = c.card, titleContentColor = c.ink, textContentColor = c.muted,
                 )
             }
-            HorizontalDivider(color = c.line)
-            UpdateRow(container)
+            // Paquet Google Play : c'est le Play Store qui met l'app à jour.
+            container.updater?.let {
+                HorizontalDivider(color = c.line)
+                UpdateRow(it, container.appScope)
+            }
+        }
+        Card {
+            SettingRow(R.drawable.ic_leaf, stringResource(R.string.about_row), stringResource(R.string.about_row_detail)) {
+                Spacer(Modifier.width(10.dp))
+                SmallAction(stringResource(R.string.about_open), filled = false, onClick = onAbout)
+            }
         }
         // Pied de page : la version de l'app.
         Text(
@@ -565,10 +585,10 @@ private fun Info?.at(spot: Spot): UiText? = this?.takeIf { it.spot == spot }?.te
 
 /** Mises à jour depuis les Releases GitHub : vérifier, télécharger, confier à l'installateur d'Android. */
 @Composable
-private fun UpdateRow(container: AppContainer) {
+private fun UpdateRow(updater: Updater, appScope: CoroutineScope) {
     val c = Infusion.colors
-    val install = rememberUpdateInstaller(container.updater, container.appScope)
-    val u by container.updater.status.collectAsStateWithLifecycle()
+    val install = rememberUpdateInstaller(updater, appScope)
+    val u by updater.status.collectAsStateWithLifecycle()
     Label(stringResource(R.string.updates_title))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -589,7 +609,7 @@ private fun UpdateRow(container: AppContainer) {
         if (u.available != null) {
             SmallAction(stringResource(R.string.action_install), filled = true, enabled = !u.busy, onClick = install)
         } else {
-            SmallAction(stringResource(R.string.action_check), filled = false, enabled = !u.checking) { container.appScope.launch { container.updater.check(force = true) } }
+            SmallAction(stringResource(R.string.action_check), filled = false, enabled = !u.checking) { appScope.launch { updater.check(force = true) } }
         }
     }
 }

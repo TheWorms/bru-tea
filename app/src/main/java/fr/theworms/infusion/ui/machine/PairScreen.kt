@@ -1,7 +1,9 @@
 package fr.theworms.infusion.ui.machine
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material3.minimumInteractiveComponentSize
 import kotlinx.coroutines.async
 import fr.theworms.infusion.text.asString
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +40,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +54,7 @@ import fr.theworms.infusion.ui.components.infusionCard
 import fr.theworms.infusion.ui.theme.Infusion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -62,8 +67,26 @@ fun PairScreen(container: AppContainer, permissionTick: Int, onRequestPermission
     val found = remember { mutableStateListOf<FoundMachine>() }
     var scanning by remember { mutableStateOf(false) }
     var round by remember { mutableIntStateOf(0) }
-    var pairing by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    val pairing by machine.pairingWith.collectAsStateWithLifecycle()
+    // Association demandée ici : à sa fin, l'écran se ferme si elle a réussi (même recréé entre-temps par une rotation).
+    var asked by rememberSaveable { mutableStateOf(false) }
+    // Association demandée ici et ratée : sa raison reste affichée pendant que l'ancienne machine est rejointe.
+    var failed by rememberSaveable { mutableStateOf(false) }
+    val failure by machine.pairingFailure.collectAsStateWithLifecycle()
+    var leaving by remember { mutableStateOf(false) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(asked, pairing) {
+        if (asked && pairing == null) {
+            failed = machine.pairingFailure.value != null
+            if (!failed && machine.state.value.connected) {
+                // App en arrière-plan à ce moment (applis récentes) : fermer l'écran n'aurait pas d'effet, il attend d'être vu.
+                leaving = true
+                lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                onDone()
+            }
+            asked = false
+        }
+    }
     // Relue au retour dans l'app (autorisation donnée dans les réglages d'Android) et après chaque demande.
     var allowed by remember { mutableStateOf(machine.hasPermissions()) }
     LifecycleResumeEffect(permissionTick) {
@@ -76,8 +99,9 @@ fun PairScreen(container: AppContainer, permissionTick: Int, onRequestPermission
     // Recherche en cours, arrêtée au toucher d'une machine : comme l'app d'origine, on ne se connecte pas pendant
     // un balayage intensif (connexion, MTU et appairage s'y font mal sur certaines puces).
     var scanJob by remember { mutableStateOf<Job?>(null) }
-    LaunchedEffect(round, allowed, bluetoothOn) {
-        if (!allowed || !bluetoothOn) return@LaunchedEffect
+    // Relancée après une association ratée ; l'écran recréé pendant une association attend sa fin.
+    LaunchedEffect(round, allowed, bluetoothOn, pairing == null) {
+        if (!allowed || !bluetoothOn || leaving || machine.pairingWith.value != null) return@LaunchedEffect
         scanJob = coroutineContext[Job]
         scanning = true
         try {
@@ -96,7 +120,7 @@ fun PairScreen(container: AppContainer, permissionTick: Int, onRequestPermission
             }
             Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.titleLarge, color = c.ink)
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.accentSoft).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.pair_step), style = MaterialTheme.typography.titleMedium, color = c.ink)
                 Text(stringResource(R.string.pair_detail), style = MaterialTheme.typography.bodyMedium, color = c.muted)
@@ -106,8 +130,8 @@ fun PairScreen(container: AppContainer, permissionTick: Int, onRequestPermission
                 !bluetoothOn -> Text(stringResource(R.string.pair_bluetooth_off), color = c.heatInk, style = MaterialTheme.typography.bodyMedium)
                 else -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (scanning) stringResource(R.string.pair_searching) else pluralStringResource(R.plurals.pair_found, found.size, found.size), style = MaterialTheme.typography.titleMedium, color = c.ink, modifier = Modifier.weight(1f))
-                        if (scanning) CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.dp)
+                        Text(if (scanning) stringResource(R.string.pair_searching) else if (pairing != null && found.isEmpty()) stringResource(R.string.pair_in_progress) else pluralStringResource(R.plurals.pair_found, found.size, found.size), style = MaterialTheme.typography.titleMedium, color = c.ink, modifier = Modifier.weight(1f))
+                        if (scanning || (pairing != null && found.isEmpty())) CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.dp)
                         else Text(
                             stringResource(R.string.pair_search_again), style = MaterialTheme.typography.labelLarge, color = c.accentInk,
                             // 48 dp de haut réservés au doigt, le texte reste à sa taille.
@@ -118,16 +142,10 @@ fun PairScreen(container: AppContainer, permissionTick: Int, onRequestPermission
                         Row(
                             Modifier.fillMaxWidth().infusionCard(RoundedCornerShape(16.dp)).background(c.card)
                                 .clickable(enabled = pairing == null) {
-                                    pairing = m.address
-                                    // Dans le scope de l'app : quitter l'écran pendant l'association ne laisse pas
-                                    // une liaison à moitié ouverte (connectTo se termine proprement).
-                                    scope.launch {
-                                        // Balayage arrêté (stopScan fait) avant la connexion.
-                                        scanJob?.cancelAndJoin()
-                                        val ok = container.appScope.async { machine.pair(m) }.await()
-                                        pairing = null
-                                        if (ok) onDone()
-                                    }
+                                    val scan = scanJob
+                                    failed = false
+                                    machine.startPairing(m) { scan?.cancelAndJoin() }
+                                    asked = true
                                 }.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -143,12 +161,12 @@ fun PairScreen(container: AppContainer, permissionTick: Int, onRequestPermission
                             else Text(stringResource(R.string.pair_action), style = MaterialTheme.typography.labelLarge, color = c.accentInk)
                         }
                     }
-                    if (!scanning && found.isEmpty()) {
+                    if (!scanning && pairing == null && found.isEmpty()) {
                         Text(stringResource(R.string.pair_none), style = MaterialTheme.typography.bodyMedium, color = c.muted)
                     }
                 }
             }
-            state.problem?.let { Text(it.asString(), style = MaterialTheme.typography.bodyMedium, color = c.heatInk) }
+            (if (failed) failure else state.problem)?.let { Text(it.asString(), style = MaterialTheme.typography.bodyMedium, color = c.heatInk) }
         }
     }
 }

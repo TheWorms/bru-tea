@@ -1,6 +1,5 @@
 package fr.theworms.infusion
 
-import kotlinx.coroutines.flow.first
 import fr.theworms.infusion.text.AppLanguage
 import fr.theworms.infusion.text.resolve
 import android.app.Application
@@ -39,7 +38,8 @@ class AppContainer(app: Application) {
     val photos = PhotoStore(app)
     val transport = BleTransport(app)
     val machine = MachineController(transport, settings, database.teas(), appScope, resolve = { it.resolve(app) }, appLanguage = { AppLanguage.current(app) })
-    val updater = Updater(app, Http.client) { machine.brew.first { it == null || it.finished } }
+    /** Mises à jour par les Releases GitHub ; null dans le paquet Google Play, que seul le Play Store met à jour. */
+    val updater: Updater? = if (BuildConfig.PLAY_STORE) null else Updater(app, Http.client) { machine.awaitIdle() }
     private val alertFeedback = AlertFeedback(app, settings)
 
     init {
@@ -52,7 +52,7 @@ class AppContainer(app: Application) {
         }
         // La base est revérifiée à chaque ouverture (MainActivity.onStart).
         appScope.launch { catalog.loadCached() }
-        appScope.launch { updater.abandonOldSessions(); updater.check() }
+        updater?.let { u -> appScope.launch { u.abandonOldSessions(); u.check() } }
         // Photos qu'aucun thé n'utilise plus (saisie abandonnée, app tuée en route) : supprimées.
         appScope.launch { photos.sweep(database.teas().photoPaths().toSet()) }
     }

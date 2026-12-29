@@ -72,6 +72,19 @@ internal class TeaEditWork(private val handle: SavedStateHandle) : ViewModel() {
         photo = path; photoFromCatalog = false; photoCredit = ""; photoSource = null; photoEtag = null
     }
 
+    /**
+     * Thé relu dans la base alors que la fiche est déjà ouverte (rotation, app reprise). Sa photo a pu y être remplacée par
+     * celle de la base de thés entre-temps : sans changement fait ici, la fiche la reprend. Gardée, l'ancienne passerait pour
+     * une photo choisie par l'utilisateur, sans crédit ni mise à jour.
+     */
+    fun reread(t: Tea) {
+        loaded = t
+        if (photo != null && photo !in added) showStoredPhoto(t.photoPath)
+    }
+
+    /** La photo affichée est encore celle du thé enregistré. */
+    val photoIsStored: Boolean get() = photo != null && photo == loaded?.photoPath
+
     /** Photo arrivée (galerie ou base) : posée sur la fiche et comptée parmi les photos ajoutées. */
     fun setPhoto(path: String, fromCatalog: Boolean, credit: String, source: String? = null, etag: String? = null) {
         added = ArrayList(added + path)

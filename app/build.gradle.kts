@@ -22,15 +22,18 @@ val hasReleaseSigning = listOf("storeFile", "storePassword", "keyAlias", "keyPas
 
 android {
     namespace = "fr.theworms.infusion"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "fr.theworms.infusion"
         minSdk = 33
-        targetSdk = 35
-        // Bump CONJOINT : versionName ET versionCode.
-        versionCode = 26
-        versionName = "0.1.25"
+        targetSdk = 36
+        // Bump CONJOINT : versionName ET versionCode. Le numéro est commun à l'APK de GitHub et au paquet Google Play.
+        versionCode = 27
+        versionName = "0.1.26"
+
+        // Vrai dans la seule variante « play » : les mises à jour viennent du Play Store, jamais de GitHub (règle de Google).
+        buildConfigField("boolean", "PLAY_STORE", "false")
     }
 
     signingConfigs {
@@ -54,6 +57,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // Paquet Google Play (`bundlePlay`) : l'APK de production, même nom de paquet et même clé, sans la mise à jour
+        // par GitHub ni le droit d'installer des applis (cf. src/play/AndroidManifest.xml).
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "PLAY_STORE", "true")
+        }
     }
 
     compileOptions {
@@ -66,6 +76,16 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    // L'app n'existe qu'en anglais et en français : les textes des bibliothèques dans d'autres langues ne partent pas, et
+    // un téléphone réglé en allemand puis français prend le français.
+    androidResources {
+        localeFilters += listOf("en", "fr")
+    }
+    // Paquet Google Play : les deux langues partent sur tous les téléphones. Découpées par langue, l'anglais seul serait
+    // installé sur un téléphone anglais, et le choix « Français » de l'app resterait sans effet.
+    bundle {
+        language { enableSplit = false }
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true

@@ -1,5 +1,6 @@
 package fr.theworms.infusion.ui.brew
 
+import fr.theworms.infusion.ui.components.waterLabel
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.selectableGroup
@@ -100,12 +101,12 @@ fun ManualBrewScreen(
 
         Column(Modifier.fillMaxWidth().infusionCard().background(c.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val waterTitle = stringResource(R.string.label_water)
-            val waterLabel = MachineLimits.waterLabel(water, Infusion.metric)
-            Row { Text(waterTitle, style = MaterialTheme.typography.labelMedium, color = c.ink, modifier = Modifier.weight(1f)); Text(waterLabel, style = MaterialTheme.typography.labelMedium, color = c.accentInk) }
+            val waterText = waterLabel(water)
+            Row { Text(waterTitle, style = MaterialTheme.typography.labelMedium, color = c.ink, modifier = Modifier.weight(1f)); Text(waterText, style = MaterialTheme.typography.labelMedium, color = c.accentInk) }
             Slider(
                 value = water.toFloat(), onValueChange = { water = MachineLimits.roundWater(it.toInt()) },
                 // Lu « Eau, 250 ml » et non en pourcentage de la plage.
-                modifier = Modifier.semantics { contentDescription = waterTitle; stateDescription = waterLabel },
+                modifier = Modifier.semantics { contentDescription = waterTitle; stateDescription = waterText },
                 valueRange = MachineLimits.WATER_MIN.toFloat()..MachineLimits.WATER_MAX.toFloat(),
                 steps = (MachineLimits.WATER_MAX - MachineLimits.WATER_MIN) / MachineLimits.WATER_STEP - 1,
                 colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.line),

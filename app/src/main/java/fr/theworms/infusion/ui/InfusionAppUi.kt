@@ -1,5 +1,16 @@
 package fr.theworms.infusion.ui
 
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.ui.text.style.TextOverflow
+import fr.theworms.infusion.ui.about.AboutScreen
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.flow.flowOf
@@ -77,6 +88,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.theworms.infusion.ble.BleTransport
+import fr.theworms.infusion.ble.MachineController
+import fr.theworms.infusion.ble.MachineOp
 import fr.theworms.infusion.ble.MachineState
 import fr.theworms.infusion.ble.brew
 import fr.theworms.infusion.ui.brew.BrewOverlay
@@ -105,6 +118,7 @@ enum class Tab(val route: String, @StringRes val label: Int, val icon: Int, val 
     MACHINE("machine", R.string.tab_machine, R.drawable.ic_machine, { R.string.tab_machine }),
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
     val c = Infusion.colors
@@ -144,6 +158,10 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
             activity?.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${activity.packageName}".toUri()))
         }
         container.machine.onForeground()
+        // Première autorisation donnée depuis la pastille ou l'onglet Machine : la suite est d'associer la machine.
+        if (currentTab != null && container.machine.hasPermissions() && machine.connection == MachineState.Connection.NONE) {
+            nav.navigate("associer") { launchSingleTop = true }
+        }
     }
     val requestPermissions: () -> Unit = request@{
         if (permissionPending) return@request
@@ -154,10 +172,10 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
     // Pourquoi « Infuser » est grisé (fiche d'un thé, mode manuel) : pas de machine, connexion, Bluetooth coupé…
     val whyNoBrew = ConnectionTexts.whyNoBrew(machine.connection, bluetoothOn, machine.problem)
     var brewError by remember { mutableStateOf<UiText?>(null) }
-    // Minuteur : réglage en cours (quelques secondes : mise à l'heure, envoi, relecture), puis l'accueil, ou ce qui ne va pas.
-    var timerBusy by remember { mutableStateOf(false) }
-    var timerError by remember { mutableStateOf<UiText?>(null) }
-    var timerSet by remember { mutableIntStateOf(0) }
+    // Minuteur : réglage en cours (quelques secondes : mise à l'heure, envoi, relecture), puis l'accueil, ou ce qui ne va
+    // pas. Suivi par le contrôleur : tourner le téléphone pendant ce temps ne perd ni l'attente ni un échec.
+    val operation by container.machine.operation.collectAsStateWithLifecycle()
+    val timerOutcome by container.machine.timerOutcome.collectAsStateWithLifecycle()
     val manualBrewName = stringResource(R.string.manual_brew_name)
     // Lance une infusion ; l'écran d'infusion s'affiche par-dessus tout tant qu'elle n'est pas fermée.
     // Notifications (Android 13+) : pour suivre l'infusion hors de l'app ; demandées au lancement d'une infusion.
@@ -184,17 +202,8 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
             withContext(Dispatchers.Main) { brewError = error }
         }
     }
-    val schedule: (suspend () -> UiText?) -> Unit = schedule@{ block ->
-        if (timerBusy) return@schedule
-        timerBusy = true
-        container.appScope.launch {
-            val error = block()
-            withContext(Dispatchers.Main) {
-                timerBusy = false
-                if (error == null) timerSet++ else timerError = error
-            }
-        }
-    }
+    // Un second appui pendant le réglage est refusé par le contrôleur (une opération à la fois) ; la fenêtre l'empêche déjà.
+    val schedule: (suspend () -> UiText?) -> Unit = { block -> if (operation != MachineOp.TIMER) container.appScope.launch { block() } }
     /** Navigation seulement depuis l'écran affiché : un double appui ou l'écran qui sort ne naviguent pas deux fois. */
     fun NavBackStackEntry?.go(action: () -> Unit) { if (this == null || lifecycle.currentState == Lifecycle.State.RESUMED) action() }
     val goTab: (Tab) -> Unit = { t ->
@@ -204,10 +213,37 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
             restoreState = true
         }
     }
+    /**
+     * Retour à l'accueil (minuteur réglé, infusion réduite). Depuis un onglet, comme un appui sur « Accueil ». Depuis la
+     * fiche d'un thé, elle est fermée : changer d'onglet la rouvrirait aussitôt. Une saisie en cours reste affichée, elle
+     * serait perdue.
+     */
+    val goHome: () -> Unit = {
+        val here = nav.currentDestination?.route.orEmpty()
+        when {
+            Tab.entries.any { it.route == here } -> goTab(Tab.HOME)
+            !here.startsWith("edition/") -> nav.popBackStack(Tab.HOME.route, inclusive = false)
+        }
+    }
+
+    // Icônes d'Android (heure, batterie, barre du bas) lisibles sur ce que montre l'app : son thème n'est pas forcément
+    // celui du téléphone, la photo d'un thé et la fenêtre d'infusion sont foncées.
+    val window = activity?.window
+    val view = LocalView.current
+    // Fiche d'un thé : icônes claires tant que la photo est derrière elles, foncées une fois la page défilée.
+    var photoOnTop by remember { mutableStateOf(true) }
+    val darkTop = c.dark || overlayShown || (route == "the/{id}" && photoOnTop)
+    val darkBottom = c.dark || overlayShown
+    if (window != null) SideEffect {
+        WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !darkTop; isAppearanceLightNavigationBars = !darkBottom }
+    }
 
     Box(Modifier.fillMaxSize()) {
     // Sous la fenêtre d'infusion, l'app est masquée aux lecteurs d'écran.
-    Column(Modifier.fillMaxSize().background(c.background).then(if (overlayShown) Modifier.clearAndSetSemantics { } else Modifier)) {
+    Column(Modifier.fillMaxSize().background(c.background)
+        // Téléphone couché : rien sous l'encoche ni sous la barre de boutons, placée sur le côté.
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        .then(if (overlayShown) Modifier.clearAndSetSemantics { } else Modifier)) {
         // Page d'un thé et édition : plein écran, sans en-tête ni barre du bas.
         if (currentTab != null || route == null) {
             Header(
@@ -251,6 +287,7 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
                         onBack = { e.go { nav.popBackStack() } }, onEdit = { e.go { nav.navigate("edition/$id") } },
                         onBrew = { tea -> startBrew { container.machine.brew(tea) } },
                         onSchedule = { tea, h, m -> schedule { container.machine.scheduleBrew(tea.name, tea.temperature, tea.waterMl, tea.steepSeconds, tea.id, h, m) } },
+                        onPhotoOnTop = { photoOnTop = it },
                     )
                 }
                 composable(
@@ -273,14 +310,16 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
                     )
                 }
                 composable(Tab.MACHINE.route) { e ->
-                    MachineScreen(container, settings, onPair = { e.go { nav.navigate("associer") { launchSingleTop = true } } }, onRequestPermissions = requestPermissions)
+                    MachineScreen(container, settings, onPair = { e.go { nav.navigate("associer") { launchSingleTop = true } } }, onRequestPermissions = requestPermissions, onAbout = { e.go { nav.navigate("apropos") { launchSingleTop = true } } })
                 }
+                composable("apropos") { e -> AboutScreen(container, onBack = { e.go { nav.popBackStack() } }) }
                 composable("associer") { e ->
                     PairScreen(container, permissionTick, onRequestPermissions = requestPermissions, onDone = { e.go { nav.popBackStack() } })
                 }
             }
         }
-        if (currentTab != null || route == null) BottomBar(current = tab, onSelect = goTab)
+        // Clavier ouvert : la barre laisse sa place au champ qu'on remplit.
+        if ((currentTab != null || route == null) && !WindowInsets.isImeVisible) BottomBar(current = tab, onSelect = goTab)
     }
     brew?.takeIf { overlayShown }?.let { session ->
         BrewOverlay(
@@ -290,12 +329,12 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
             onRetry = { brewError = container.appScope.async { container.machine.retryBrew() }.await() },
             onEdit = { id -> container.machine.closeBrew(); brewError = null; nav.navigate("edition/$id") },
             onClose = { container.machine.closeBrew(); brewError = null },
-            tea = brewTea, onMinimize = { minimizedBrew = session.id; goTab(Tab.HOME) },
+            tea = brewTea, onMinimize = { minimizedBrew = session.id; goHome() },
         )
     }
     // Minuteur réglé : retour à l'accueil, qui le montre (thé, heure de départ, temps restant).
-    LaunchedEffect(timerSet) { if (timerSet > 0) goTab(Tab.HOME) }
-    if (timerBusy) {
+    LaunchedEffect(timerOutcome) { if (timerOutcome == MachineController.TimerOutcome.Set) { container.machine.timerOutcomeSeen(); goHome() } }
+    if (operation == MachineOp.TIMER) {
         AlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.timer_setting)) },
@@ -304,11 +343,12 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
             containerColor = c.card, titleContentColor = c.ink, textContentColor = c.muted,
         )
     }
-    timerError?.let { msg ->
+    (timerOutcome as? MachineController.TimerOutcome.Failed)?.let { failed ->
         AlertDialog(
-            onDismissRequest = { timerError = null },
-            title = { Text(stringResource(R.string.timer_not_set_title)) }, text = { Text(msg.asString()) },
-            confirmButton = { TextButton(onClick = { timerError = null }) { Text(stringResource(R.string.ok), color = c.ink) } },
+            onDismissRequest = { container.machine.timerOutcomeSeen() },
+            // Sans réponse de la machine, on ne sait pas s'il est réglé : le titre ne dit pas le contraire.
+            title = { Text(stringResource(if (failed.unsure) R.string.timer_check_title else R.string.timer_not_set_title)) }, text = { Text(failed.why.asString()) },
+            confirmButton = { TextButton(onClick = { container.machine.timerOutcomeSeen() }) { Text(stringResource(R.string.ok), color = c.ink) } },
             containerColor = c.card, titleContentColor = c.ink, textContentColor = c.muted,
         )
     }
@@ -326,11 +366,12 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
 @Composable
 private fun Header(title: String, state: MachineState, bluetoothOn: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = Infusion.colors
-    Row(
+    // La pastille passe sous le titre quand les deux ne tiennent pas (grande police, « Associer une machine »).
+    FlowRow(
         modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.headlineMedium, color = c.ink, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.headlineMedium, color = c.ink, maxLines = 2, modifier = Modifier.padding(end = 10.dp))
         // Pastille de connexion : le nom de la machine quand elle répond, sinon la cause connue (Bluetooth coupé,
         // appairage perdu). Un appui reconnecte ou associe.
         val ok = state.connected
@@ -344,7 +385,7 @@ private fun Header(title: String, state: MachineState, bluetoothOn: Boolean, onC
             Spacer(Modifier.width(7.dp))
             Text(
                 ConnectionTexts.pillLabel(state.connection, bluetoothOn, state.problem)?.let { stringResource(it) } ?: state.name,
-                style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1,
+                style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }

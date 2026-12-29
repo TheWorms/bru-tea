@@ -1,5 +1,33 @@
 # Journal des versions
 
+## 0.1.26
+- Minuteur :
+  - l'app ne dit plus « annulé » ou « réglé » sans l'avoir relu sur la machine ; sans réponse, ou sur un autre écran, elle
+    le dit et explique quoi vérifier, et garde le minuteur ;
+  - un départ à moins de 2 minutes est refusé (la machine l'aurait remis au lendemain) ;
+  - « Infuser » ne se lance plus par-dessus un minuteur en attente, ni quand la machine ne répond pas à sa relecture ;
+  - « Mettre à l'heure » attend que le minuteur soit passé : changer l'horloge déplacerait son départ ;
+  - programmé depuis la fiche d'un thé, l'app revient bien à l'accueil (« Réduire » aussi) ;
+  - si le minuteur a disparu de la machine, l'accueil le signale au lieu d'afficher un décompte faux.
+- Arrêt : la liaison n'est plus coupée avant d'avoir vérifié que la machine s'est arrêtée, app fermée comprise ; la
+  notification dit « Arrêt demandé » puis le résultat. Une machine qui attend de l'eau, une tasse ou le couvercle n'est
+  plus dite « arrêtée ».
+- Connexion : reprise toute seule quand le Bluetooth est rallumé ; quand la machine a oublié l'association (ou le
+  téléphone, sur Android 16), l'app le dit et propose de l'associer à nouveau ; l'association survit à la rotation de l'écran.
+- Associer une autre machine : l'ancienne ne reprend plus la main pendant l'association ; si elle rate, la raison reste
+  affichée et l'ancienne est rejointe.
+- Mise à jour par GitHub : elle attend aussi la fin d'un arrêt, d'un envoi ou d'une association.
+- Android 16 : l'app s'affiche bord à bord, encoche et barres comprises, en portrait comme en paysage.
+- Petits écrans et grande police : boutons, raccourcis et en-tête passent à la ligne au lieu d'être coupés ; le bouton
+  « Programmer » reste toujours visible.
+- Fiche d'un thé : la mise en garde de la base (grossesse, traitement…) est montrée à part, « À savoir avant de boire »,
+  et reste à jour ; le crédit de la photo est affiché, et la photo suit la base dès l'ouverture de l'app.
+- « À propos » (onglet Machine) : confidentialité, contact, licences, crédits des photos de la base.
+- Sans machine, l'accueil dit à quoi sert l'app et ce qui reste utilisable ; les unités se règlent quand même.
+- Téléphone dans une autre langue que le français : l'app est en anglais.
+- Thème clair : textes secondaires et étoile des favoris plus lisibles.
+- Google Play : une variante de l'app sans mise à jour par GitHub, avec les deux langues sur tous les téléphones.
+
 ## 0.1.25
 - Minuteur d'infusion : « Programmer » à côté d'« Infuser », sur la fiche d'un thé et en mode manuel. On choisit
   l'heure et la minute (raccourcis « Dans 30 min », « Dans 1 h », « Demain 7:00 ») ; l'app dit si le départ est

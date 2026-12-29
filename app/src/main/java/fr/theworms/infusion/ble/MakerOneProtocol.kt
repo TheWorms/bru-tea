@@ -31,7 +31,7 @@ object MakerOneProtocol {
 
     /** Bouton « Retour » : envoyé seulement après l'association, pour sortir du menu Bluetooth de la machine. */
     const val BUTTON_BACK = 3
-    /** Bouton « OK » : connu, jamais envoyé par l'app (gardé pour documenter le protocole et ses tests). */
+    /** Bouton droit, « OK » : envoyé seulement pour annuler un minuteur, la machine étant à l'état « minuteur » (7). */
     const val BUTTON_OK = 4
 
     /** Thé hors catalogue BRU. */

@@ -57,6 +57,8 @@ object Catalog {
     const val ORIGIN_MAX = 30
     const val NOTES_MAX = 300
     const val ID_MAX = 40
+    /** Un crédit coupé n'en est plus un (auteur, licence) : large, seulement contre un fichier abîmé. */
+    const val CREDIT_MAX = 300
     /** Début de la note des thés repris des préréglages de la machine (français, anglais) : remplacée par la fiche de la base. */
     val IMPORT_NOTE_PREFIXES = listOf("Repris du préréglage", "From machine preset")
 
@@ -105,7 +107,7 @@ object Catalog {
             temperature = temp, waterMl = water, steepSeconds = steep,
             teaGrams = grams,
             photo = o.str("photo")?.trim()?.takeIf { it.isNotEmpty() && !it.contains("..") },
-            photoCredit = o.str("photo_credit")?.trim().orEmpty().take(60),
+            photoCredit = o.str("photo_credit")?.trim().orEmpty().take(CREDIT_MAX),
             description = o.str("notes")?.trim().orEmpty().take(NOTES_MAX),
             caffeineFree = o.str("theine") == "non",
             caution = caution?.take(NOTES_MAX),
@@ -160,6 +162,15 @@ object Catalog {
         return NoteParts(grams, forMl, free, rest)
     }
 
+    /** Texte de la fiche sans la mise en garde, montrée à part. Une note écrite à la main avant elle reste sur sa ligne. */
+    fun withoutCaution(text: String, caution: String?): String {
+        if (caution.isNullOrBlank() || caution !in text) return text
+        val before = text.substringBefore(caution)
+        val after = text.substringAfter(caution)
+        val ownLine = before.trimEnd(' ').endsWith('\n') || after.trimStart(' ').startsWith('\n')
+        return listOf(before.trim(), after.trim()).filter { it.isNotEmpty() }.joinToString(if (ownLine) "\n" else " ")
+    }
+
     /** Dose ramenée à un autre volume d'eau, arrondie à 0,5 g. */
     fun scaleDose(grams: Double, fromMl: Int, toMl: Int): Double =
         if (fromMl <= 0) grams else Math.round(grams * toMl / fromMl * 2) / 2.0
@@ -171,16 +182,30 @@ object Catalog {
     /**
      * Notes d'un thé après avoir repris une fiche : vides ou automatiques (préréglage repris de la machine,
      * fiche reprise avant, dans `replaceable`) → celles de la fiche ; écrites à la main → gardées, suivies du
-     * descriptif de la fiche s'il n'y est pas déjà.
+     * mise en garde et du descriptif de la fiche s'ils n'y sont pas déjà.
      */
     fun mergeNotes(current: String, entry: CatalogEntry, replaceable: Set<String> = emptySet(), language: MachineLanguage = MachineLanguage.FR): String {
         val c = current.trim()
         return when {
             c.isEmpty() || IMPORT_NOTE_PREFIXES.any { c.startsWith(it) } || c in replaceable -> notesFor(entry, language)
-            entry.description.isBlank() || c.contains(entry.description) -> c
-            else -> (c + "\n" + entry.description).take(NOTES_MAX)
+            // La mise en garde d'abord : c'est elle qui ne doit pas être coupée.
+            else -> (listOf(c) + listOfNotNull(entry.caution, entry.description).filter { it.isNotBlank() && !c.contains(it) }).joinToString("\n").take(NOTES_MAX)
         }
     }
+
+    /**
+     * Texte de la licence Creative Commons nommée dans un crédit (« Untel, CC BY-SA 3.0 (…) »), ou null. Avant la version 4,
+     * une licence peut être celle d'un pays (« CC BY-SA 2.0 fr »), avec son propre texte.
+     */
+    fun licenceUrl(credit: String): String? = when {
+        "CC0" in credit -> "https://creativecommons.org/publicdomain/zero/1.0/"
+        else -> CC.find(credit)?.let { m ->
+            val (kind, version, country) = m.destructured
+            "https://creativecommons.org/licenses/${kind.lowercase()}/$version/" + if (country.isEmpty() || version.startsWith("4")) "" else "$country/"
+        }
+    }
+
+    private val CC = Regex("CC (BY(?:-SA)?) (\\d\\.\\d)(?: ([a-z]{2})\\b)?")
 
     /** « 3 », « 2,5 » en français, « 2.5 » en anglais. */
     fun formatGramsLabel(g: Double, language: MachineLanguage = MachineLanguage.FR): String =

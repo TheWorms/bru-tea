@@ -18,6 +18,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import fr.theworms.infusion.R
@@ -66,6 +67,24 @@ data class FoundMachine(val address: String, val name: String, val rssi: Int, va
 /** Résultat d'une écriture : `PairingNeeded` = la machine exige une liaison chiffrée (appairage). */
 enum class WriteResult { OK, PairingNeeded, Failed }
 
+/** Ce que MachineController demande à la liaison : [BleTransport] sur un téléphone, une machine simulée dans les tests. */
+interface MachineTransport {
+    val link: StateFlow<Link>
+    val incoming: SharedFlow<ByteArray>
+    /** Bluetooth du téléphone allumé ou non, en direct. */
+    val bluetoothOn: StateFlow<Boolean>
+    /** Adresse d'un appareil dont Android vient de dire qu'il a oublié ce téléphone (Android 16 et plus). */
+    val keyMissing: SharedFlow<String>
+    fun hasPermissions(): Boolean
+    fun isBluetoothOn(): Boolean
+    fun isBonded(address: String): Boolean
+    fun scan(): Flow<FoundMachine>
+    suspend fun connect(address: String): Boolean
+    fun disconnect()
+    suspend fun subscribe(): WriteResult
+    suspend fun write(frame: ByteArray): WriteResult
+}
+
 /**
  * Lien Bluetooth Low Energy brut avec la machine : recherche, connexion, abonnement, écriture d'une
  * trame à la fois. Ne connaît rien du contenu des trames (voir MakerOneProtocol).
@@ -74,19 +93,22 @@ enum class WriteResult { OK, PairingNeeded, Failed }
  * protégé (une pile Bluetooth qui tombe ou une permission retirée lèvent des exceptions : on rend Failed).
  */
 @SuppressLint("MissingPermission") // hasPermissions() est vérifié avant chaque appel
-class BleTransport(private val context: Context) {
+class BleTransport(private val context: Context) : MachineTransport {
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val adapter get() = manager?.adapter
 
     private val _link = MutableStateFlow<Link>(Link.Idle)
-    val link: StateFlow<Link> = _link.asStateFlow()
+    override val link: StateFlow<Link> = _link.asStateFlow()
 
     private val _incoming = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
-    val incoming: SharedFlow<ByteArray> = _incoming.asSharedFlow()
+    override val incoming: SharedFlow<ByteArray> = _incoming.asSharedFlow()
+
+    private val _keyMissing = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    override val keyMissing: SharedFlow<String> = _keyMissing.asSharedFlow()
 
     /** Bluetooth du téléphone allumé ou non, suivi en direct (écran d'association). */
     private val _bluetoothOn = MutableStateFlow(isBluetoothOn())
-    val bluetoothOn: StateFlow<Boolean> = _bluetoothOn.asStateFlow()
+    override val bluetoothOn: StateFlow<Boolean> = _bluetoothOn.asStateFlow()
 
     init {
         val receiver = object : BroadcastReceiver() {
@@ -96,6 +118,20 @@ class BleTransport(private val context: Context) {
         }
         runCatching {
             ContextCompat.registerReceiver(context, receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+        // Android 16 : quand la machine a oublié ce téléphone (association effacée sur elle), Android coupe la liaison
+        // en le disant, garde l'association de son côté et ne rouvre pas la fenêtre d'appairage.
+        val keyReceiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
+                log("association oubliée par ${device.address}")
+                _keyMissing.tryEmit(device.address)
+            }
+        }
+        // « Exporté » : l'annonce vient de l'appli Bluetooth d'Android, qui n'est pas le système lui-même. Non exporté, le
+        // récepteur ne la recevrait jamais. Aucune autre appli ne peut l'envoyer (annonce réservée au système).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) runCatching {
+            ContextCompat.registerReceiver(context, keyReceiver, IntentFilter(BluetoothDevice.ACTION_KEY_MISSING), ContextCompat.RECEIVER_EXPORTED)
         }
     }
 
@@ -121,17 +157,17 @@ class BleTransport(private val context: Context) {
     @Volatile private var pendingOp: PendingOp? = null
     @Volatile private var pendingSetup: CompletableDeferred<Boolean>? = null
 
-    fun hasPermissions(): Boolean = REQUIRED_PERMISSIONS.all {
+    override fun hasPermissions(): Boolean = REQUIRED_PERMISSIONS.all {
         context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun isBluetoothOn(): Boolean = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
+    override fun isBluetoothOn(): Boolean = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
 
-    fun isBonded(address: String): Boolean =
+    override fun isBonded(address: String): Boolean =
         hasPermissions() && runCatching { adapter?.bondedDevices?.any { it.address == address } == true }.getOrDefault(false)
 
     /** Machines à portée dont le nom contient « BRU » (comme l'app d'origine), ou qui annoncent le service. */
-    fun scan(): Flow<FoundMachine> = callbackFlow {
+    override fun scan(): Flow<FoundMachine> = callbackFlow {
         val scanner = adapter?.bluetoothLeScanner
         if (!hasPermissions() || scanner == null) { close(); return@callbackFlow }
         val bonded = runCatching { adapter?.bondedDevices?.map { it.address }?.toSet() }.getOrNull().orEmpty()
@@ -155,7 +191,7 @@ class BleTransport(private val context: Context) {
      * Connexion, découverte, MTU de 247, priorité haute, lecture de la version du firmware.
      * L'abonnement aux notifications est fait ensuite par [subscribe], après la mise à l'heure.
      */
-    suspend fun connect(address: String): Boolean {
+    override suspend fun connect(address: String): Boolean {
         if (!hasPermissions() || !isBluetoothOn()) return false
         disconnect()
         val device: BluetoothDevice = runCatching { adapter?.getRemoteDevice(address) }.getOrNull() ?: return false
@@ -186,7 +222,7 @@ class BleTransport(private val context: Context) {
         return ok && mtu >= MIN_MTU
     }
 
-    fun disconnect() {
+    override fun disconnect() {
         val g = gatt
         gatt = null
         writeChar = null
@@ -199,7 +235,7 @@ class BleTransport(private val context: Context) {
     }
 
     /** Active les notifications de la machine. Peut déclencher l'appairage (liaison chiffrée). */
-    suspend fun subscribe(): WriteResult = opLock.withLock {
+    override suspend fun subscribe(): WriteResult = opLock.withLock {
         val g = gatt ?: return WriteResult.Failed
         val ch = readChar ?: return WriteResult.Failed
         if (runCatching { g.setCharacteristicNotification(ch, true) }.getOrDefault(false) != true) return WriteResult.Failed
@@ -207,13 +243,16 @@ class BleTransport(private val context: Context) {
         val op = startOp()
         val started = runCatching { g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }.getOrDefault(-1)
         if (started != BluetoothStatusCodes.SUCCESS) { abandon(op); return WriteResult.Failed }
-        val status = withTimeoutOrNull(PAIRING_TIMEOUT_MS) { op.result.await() }
+        // Machine pas encore associée : la fenêtre d'Android attend qu'on la valide, parfois après l'avoir cherchée dans
+        // les notifications. Restée sans réponse, c'est l'appairage qui manque, pas l'abonnement qui est refusé.
+        val bonded = isBonded(g.device.address)
+        val status = withTimeoutOrNull(if (bonded) SUBSCRIBE_TIMEOUT_MS else PAIRING_TIMEOUT_MS) { op.result.await() }
         abandon(op)
-        toResult(status).also { log("abonnement : $it") }
+        (if (status == null && !bonded) WriteResult.PairingNeeded else toResult(status)).also { log("abonnement : $it") }
     }
 
     /** Écrit une trame entière, sans réponse (comme l'app d'origine). */
-    suspend fun write(frame: ByteArray): WriteResult = opLock.withLock {
+    override suspend fun write(frame: ByteArray): WriteResult = opLock.withLock {
         val g = gatt ?: return WriteResult.Failed
         val ch = writeChar ?: return WriteResult.Failed
         if (frame.size > mtu - 3) { log("trame trop longue (${frame.size} octets, MTU $mtu)"); return WriteResult.Failed }
@@ -340,8 +379,9 @@ class BleTransport(private val context: Context) {
         private const val MIN_MTU = 78
         private const val CONNECT_TIMEOUT_MS = 15_000L
         private const val WRITE_TIMEOUT_MS = 3_000L
+        private const val SUBSCRIBE_TIMEOUT_MS = 30_000L
         /** L'appairage affiche une fenêtre d'Android : on laisse le temps de la valider. */
-        private const val PAIRING_TIMEOUT_MS = 30_000L
+        private const val PAIRING_TIMEOUT_MS = 60_000L
         private const val GATT_INSUFFICIENT_AUTHORIZATION = 8
         /** GATT_AUTH_FAIL (0x89) : non public dans BluetoothGatt. */
         private const val GATT_AUTH_FAIL = 137

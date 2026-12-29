@@ -22,15 +22,15 @@ class FormatCheckTest {
     }
 
     @Test fun `anglais, le mois en lettres, plus de 04-11 lu comme le 4 novembre`() {
-        assertEquals("11 Apr at 13:31", formatCheck(april11, pattern("values-en"), Locale.UK))
-        assertEquals("11 Apr at 13:31", formatCheck(april11, pattern("values-en"), Locale.US))
+        assertEquals("11 Apr at 13:31", formatCheck(april11, pattern("values"), Locale.UK))
+        assertEquals("11 Apr at 13:31", formatCheck(april11, pattern("values"), Locale.US))
     }
 
     @Test fun `français, jour puis mois`() {
-        assertEquals("11/04 à 13:31", formatCheck(april11, pattern("values"), Locale.FRANCE))
+        assertEquals("11/04 à 13:31", formatCheck(april11, pattern("values-fr"), Locale.FRANCE))
     }
 
     @Test fun `jamais vérifiée, un tiret`() {
-        assertEquals("—", formatCheck(0, pattern("values"), Locale.FRANCE))
+        assertEquals("—", formatCheck(0, pattern("values-fr"), Locale.FRANCE))
     }
 }

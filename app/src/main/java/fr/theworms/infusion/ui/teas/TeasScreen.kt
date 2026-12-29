@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -97,15 +98,17 @@ fun TeasScreen(container: AppContainer, onEdit: (Long) -> Unit) {
         } && (q.isEmpty() || normalizeForSearch(t.name).contains(q) || normalizeForSearch(t.notes).contains(q))
     }
 
+    // Deux colonnes sur un téléphone, davantage couché ou sur un grand écran.
+    val columns = (LocalConfiguration.current.screenWidthDp / 200).coerceAtLeast(2)
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Fixed(columns),
         state = gridState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(span = { GridItemSpan(2) }) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Row(
                 Modifier.fillMaxWidth().infusionCard(RoundedCornerShape(16.dp)).background(c.card).padding(horizontal = 14.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -124,7 +127,7 @@ fun TeasScreen(container: AppContainer, onEdit: (Long) -> Unit) {
                 }
             }
         }
-        item(span = { GridItemSpan(2) }) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip(stringResource(R.string.teas_all), filter == Filter.All, { filter = Filter.All })
                 Chip(stringResource(R.string.teas_favorites), filter == Filter.Favorites, { filter = Filter.Favorites })
@@ -134,7 +137,7 @@ fun TeasScreen(container: AppContainer, onEdit: (Long) -> Unit) {
                 }
             }
         }
-        item(span = { GridItemSpan(2) }) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.deep).clickable { onEdit(0L) }.padding(15.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
@@ -144,11 +147,11 @@ fun TeasScreen(container: AppContainer, onEdit: (Long) -> Unit) {
                 Text(stringResource(R.string.teas_add), style = MaterialTheme.typography.labelLarge, color = c.onDeep)
             }
         }
-        item(span = { GridItemSpan(2) }) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Text(stringResource(R.string.teas_hint), style = MaterialTheme.typography.bodySmall, color = c.muted)
         }
         if (shown.isEmpty()) {
-            item(span = { GridItemSpan(2) }) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).padding(22.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(if (teas.isEmpty()) R.string.teas_empty else R.string.teas_none_here), color = c.muted, style = MaterialTheme.typography.bodyMedium)
                 }

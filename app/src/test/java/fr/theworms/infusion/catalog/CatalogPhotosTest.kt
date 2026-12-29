@@ -95,6 +95,17 @@ class CatalogPhotosTest {
         assertEquals(1, catalog.status.value.photosUpdated)
     }
 
+    @Test fun `base changée à l'ouverture, ses photos suivent, une seule fois par version`() = runBlocking {
+        served["thes.json"] = File(context.filesDir, "catalogue/thes.json").readBytes() + "\n".toByteArray() to "\"b2\""
+        val id = tea("Assam", "black-assam", photo("a.webp", byteArrayOf(0)), "assets/photos/catalogue/black-assam.webp", "\"e1\"")
+        served["assets/photos/catalogue/black-assam.webp"] = byteArrayOf(1, 2, 3) to "\"e2\""
+        catalog.refreshOnOpen(dao, minIntervalMs = -1)
+        assertArrayEquals(byteArrayOf(1, 2, 3), File(get(id).photoPath!!).readBytes())
+        requests.clear()
+        catalog.refreshOnOpen(dao, minIntervalMs = -1)
+        assertEquals(listOf("thes.json"), requests)
+    }
+
     @Test fun `même ETag, 304, rien de retéléchargé ni de remplacé`() = runBlocking {
         served["assets/photos/catalogue/black-assam.webp"] = byteArrayOf(1, 2) to "\"e1\""
         val path = photo("a.webp", byteArrayOf(0))

@@ -46,7 +46,8 @@ class BrewService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            scope.launch { machine.cancelBrew() }
+            // Dans le scope de l'app : l'arrêt et sa vérification vont au bout même si le service se termine.
+            (application as InfusionApp).container.appScope.launch { machine.cancelBrew() }
             return START_NOT_STICKY
         }
         // Une infusion commence (ou reprend) : la fin de la précédente (« Thé prêt », « Infusion arrêtée ») est retirée.
@@ -60,10 +61,13 @@ class BrewService : Service() {
         collector?.cancel()
         collector = scope.launch {
             // collectLatest : un nouvel état annule l'attente de la fin du décompte (ci-dessous).
-            combine(machine.brew, machine.state) { b, s -> b to s }.collectLatest { (b, s) ->
+            combine(machine.brew, machine.state, machine.stopping) { b, s, _ -> b to s }.collectLatest { (b, s) ->
                 val nm = getSystemService(NotificationManager::class.java)
                 when {
                     b == null -> finish(null)
+                    // Arrêt demandé : la machine est relue (3 à 6 s). Le service et la liaison restent jusqu'à sa réponse,
+                    // sinon la notification affirmerait un arrêt que rien ne montre.
+                    b.finished && machine.stopping.value == b.id -> nm.notify(ONGOING_ID, checkingStop(b))
                     // Infusion close : le service s'arrête (notification de fin si l'app n'est pas à l'écran).
                     b.finished -> finish(b)
                     // Liaison perdue pendant l'infusion : on reste au premier plan, le temps de la retrouver.
@@ -91,17 +95,25 @@ class BrewService : Service() {
         if (session != null && !machine.inForeground) {
             val nm = getSystemService(NotificationManager::class.java)
             val detail = session.error?.resolve(this) ?: session.message?.resolve(this) ?: getString(R.string.notif_enjoy)
-            // Arrêt demandé (souvent depuis cette notification) : « Infusion arrêtée », sans son ni bannière.
+            // Arrêt demandé (souvent depuis cette notification) : le titre dit ce que la machine a montré. Sans son ni
+            // bannière, sauf si elle infuse encore : il faut aller l'arrêter.
             val stopped = session.problem == BrewProblem.STOPPED
+            val still = stopped && session.stopCheck == BrewRules.StopCheck.STILL_BREWING
+            val title = when {
+                still -> R.string.notif_still_brewing_title
+                stopped && session.stopCheck != BrewRules.StopCheck.STOPPED -> R.string.notif_stop_sent_title
+                stopped || session.error != null -> R.string.notif_stopped_title
+                else -> R.string.notif_ready_title
+            }
             val n = NotificationCompat.Builder(this, CHANNEL_DONE)
                 .setSmallIcon(R.drawable.ic_leaf)
-                .setContentTitle(getString(if (session.error == null && !stopped) R.string.notif_ready_title else R.string.notif_stopped_title, session.name))
+                .setContentTitle(getString(title, session.name))
                 .setContentText(detail)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
                 .setContentIntent(openApp())
                 .setAutoCancel(true)
-                .setSilent(stopped)
-                .setCategory(if (session.error == null) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_ERROR)
+                .setSilent(stopped && !still)
+                .setCategory(if (session.error == null && !still) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_ERROR)
                 .build()
             nm.notify(DONE_ID, n)
         }
@@ -111,7 +123,16 @@ class BrewService : Service() {
     private fun reconnecting(b: BrewSession): Notification = NotificationCompat.Builder(this, CHANNEL_ONGOING)
         .setSmallIcon(R.drawable.ic_leaf)
         .setContentTitle(getString(R.string.notif_brewing_title, b.name))
-        .setContentText(getString(R.string.notif_reconnecting))
+        .setContentText(b.message?.resolve(this) ?: getString(R.string.notif_reconnecting))
+        .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+        .setContentIntent(openApp())
+        .setProgress(0, 0, true)
+        .build()
+
+    private fun checkingStop(b: BrewSession): Notification = NotificationCompat.Builder(this, CHANNEL_ONGOING)
+        .setSmallIcon(R.drawable.ic_leaf)
+        .setContentTitle(getString(R.string.notif_stop_sent_title, b.name))
+        .setContentText(getString(R.string.notif_checking_stop))
         .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
         .setContentIntent(openApp())
         .setProgress(0, 0, true)
@@ -132,6 +153,8 @@ class BrewService : Service() {
         val steepEnd = b.steepEnd
         when {
             alert != null -> builder.setContentText(getString(R.string.notif_alert, alert.title.resolve(this), alert.detail.resolve(this)))
+            // « Arrêter » touché ici sans que l'ordre parte (hors de portée) : le dire, au lieu d'un appui sans effet.
+            b.message != null -> builder.setContentText(b.message.resolve(this)).setStyle(NotificationCompat.BigTextStyle().bigText(b.message.resolve(this)))
             steepEnd > System.currentTimeMillis() -> {
                 // Décompte affiché par Android, sans réveiller l'app chaque seconde.
                 builder.setContentText(getString(R.string.notif_steeping, MachineLimits.steepLabel(b.steepSeconds)))

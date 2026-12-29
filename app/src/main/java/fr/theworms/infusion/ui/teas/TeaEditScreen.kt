@@ -1,5 +1,6 @@
 package fr.theworms.infusion.ui.teas
 
+import fr.theworms.infusion.ui.components.waterLabel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.rememberUpdatedState
@@ -95,6 +96,8 @@ import androidx.compose.ui.unit.dp
 import fr.theworms.infusion.AppContainer
 import fr.theworms.infusion.R
 import fr.theworms.infusion.catalog.Catalog
+import fr.theworms.infusion.catalog.TeaCatalog
+import fr.theworms.infusion.data.PHOTO_SOURCE_UNKNOWN
 import fr.theworms.infusion.data.Tea
 import fr.theworms.infusion.domain.MachineLimits
 import fr.theworms.infusion.domain.TeaType
@@ -177,7 +180,7 @@ fun TeaEditScreen(
         if (!isNew) {
             dao.get(teaId)?.let { t ->
                 // Thé déjà enregistré par cette fiche (rotation pendant l'enregistrement) : la ligne relue vaut celle-ci.
-                work.loaded = t
+                work.reread(t)
                 // Lu dans la base une seule fois : après une recréation, la saisie en cours est gardée.
                 if (!initialized) {
                     name = t.name; type = t.type; origin = t.origin; temperature = t.temperature; water = t.waterMl
@@ -382,6 +385,12 @@ fun TeaEditScreen(
                             when {
                                 photoLoads > 0 -> stringResource(R.string.edit_photo_loading)
                                 work.photo == null -> ""
+                                // Origine inconnue (thé d'avant la 0.1.22) : ni « de la base », ni « ta photo ».
+                                work.photoIsStored && work.loaded?.photoSource == PHOTO_SOURCE_UNKNOWN -> stringResource(R.string.edit_photo_current)
+                                // Photo du thé enregistré : elle peut venir de la base, son auteur est alors redit.
+                                work.photoIsStored && work.loaded?.photoSource != null ->
+                                    catalogPhotoCredit(storedPhotoCredit(work.loaded, container.catalog))?.let { stringResource(R.string.edit_photo_from_base_credit, it) }
+                                        ?: stringResource(R.string.edit_photo_from_base)
                                 work.photoFromCatalog -> catalogPhotoCredit(work.photoCredit)?.let { stringResource(R.string.edit_photo_from_base_credit, it) }
                                     ?: stringResource(R.string.edit_photo_from_base)
                                 else -> stringResource(R.string.edit_photo_mine)
@@ -404,7 +413,7 @@ fun TeaEditScreen(
                 val tIndex = MachineLimits.temperatures.indexOf(temperature).coerceAtLeast(0)
                 SliderField(stringResource(R.string.label_temperature), MachineLimits.temperatureLabel(temperature, Infusion.metric), tIndex.toFloat(), 0f..MachineLimits.temperatures.lastIndex.toFloat(),
                     MachineLimits.temperatures.size - 2) { temperature = MachineLimits.temperatures[it.toInt().coerceIn(0, MachineLimits.temperatures.lastIndex)] }
-                SliderField(stringResource(R.string.label_water), MachineLimits.waterLabel(water, Infusion.metric), water.toFloat(), MachineLimits.WATER_MIN.toFloat()..MachineLimits.WATER_MAX.toFloat(),
+                SliderField(stringResource(R.string.label_water), waterLabel(water), water.toFloat(), MachineLimits.WATER_MIN.toFloat()..MachineLimits.WATER_MAX.toFloat(),
                     (MachineLimits.WATER_MAX - MachineLimits.WATER_MIN) / MachineLimits.WATER_STEP - 1) { water = MachineLimits.roundWater(it.toInt()) }
                 SliderField(stringResource(R.string.label_steeping), MachineLimits.steepLabel(steep), MachineLimits.steepIndex(steep).toFloat(), 0f..MachineLimits.steepDurations.lastIndex.toFloat(),
                     MachineLimits.steepDurations.size - 2, showTicks = false) { steep = MachineLimits.steepDurations[kotlin.math.round(it).toInt().coerceIn(0, MachineLimits.steepDurations.lastIndex)] }
@@ -604,3 +613,12 @@ internal fun fieldsShownAtStart(isNew: Boolean, draft: TeaDraft?): Boolean = !is
  */
 internal fun machineSyncAfterEdit(current: Tea?, onMachine: Boolean, changedForMachine: Boolean): Pair<Boolean, Int?> =
     (if (onMachine && changedForMachine) false else current?.synced ?: true) to (if (onMachine) current?.machineSlot else null)
+
+/**
+ * Auteur et licence de la photo d'un thé enregistré, relus dans la base de thés ; null pour une photo de la galerie, ou
+ * tant que la base n'est pas chargée. Origine inconnue (thé d'avant la 0.1.22) : rien n'est affirmé.
+ */
+internal fun storedPhotoCredit(tea: Tea?, catalog: TeaCatalog): String? {
+    if (tea?.photoPath == null || tea.photoSource == null || tea.photoSource == PHOTO_SOURCE_UNKNOWN) return null
+    return tea.catalogId?.let { catalog.entry(it) }?.takeIf { it.photo == tea.photoSource }?.photoCredit?.ifBlank { null }
+}

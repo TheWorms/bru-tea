@@ -2,6 +2,7 @@ package fr.theworms.infusion.data
 
 import android.content.Context
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.edit
@@ -49,7 +50,21 @@ data class AppSettings(
 /** Nom affiché : celui choisi, sinon le nom Bluetooth, sinon « Maker One ». */
 val AppSettings.machineDisplayName: String get() = machineName.ifBlank { machineBleName.ifBlank { "Maker One" } }
 
-class SettingsStore(private val context: Context) {
+/** Ce que MachineController lit et écrit dans les réglages (des réglages en mémoire dans ses tests). */
+interface MachineSettings {
+    val settings: Flow<AppSettings>
+    val scheduledBrew: Flow<ScheduledBrew?>
+    suspend fun setScheduledBrew(value: ScheduledBrew?)
+    suspend fun setMachine(address: String, bleName: String)
+    suspend fun setMachineBleName(name: String)
+    suspend fun setMachineName(name: String)
+    suspend fun setMachineFirmware(value: String)
+    suspend fun setMetric(value: Boolean)
+    suspend fun setLastBrew(teaId: Long)
+    suspend fun installId(): String
+}
+
+class SettingsStore(private val context: Context) : MachineSettings {
     private object Keys {
         val theme = stringPreferencesKey("theme")
         val accent = stringPreferencesKey("accent")
@@ -72,7 +87,7 @@ class SettingsStore(private val context: Context) {
      * Réglages en flux continu. Une erreur de lecture passagère donne les valeurs par défaut le temps de
      * relire (1 s, puis jusqu'à 10 s entre deux essais), sans terminer le flux.
      */
-    val settings: Flow<AppSettings> = context.dataStore.data
+    override val settings: Flow<AppSettings> = context.dataStore.data
         .retryWhen { cause, attempt ->
             if (cause !is IOException) return@retryWhen false
             if (attempt == 0L) emit(emptyPreferences())
@@ -95,37 +110,39 @@ class SettingsStore(private val context: Context) {
         alertVibration = this[Keys.alertVibration] ?: true,
     )
 
-    suspend fun setTheme(value: ThemeMode) = context.dataStore.edit { it[Keys.theme] = value.name }
+    suspend fun setTheme(value: ThemeMode) = edit { it[Keys.theme] = value.name }
 
     /** Minuteur réglé sur la machine, ou null (aucun, ou illisible). Une erreur de lecture passagère donne null. */
-    val scheduledBrew: Flow<ScheduledBrew?> = context.dataStore.data
+    override val scheduledBrew: Flow<ScheduledBrew?> = context.dataStore.data
         .retryWhen { cause, attempt -> if (cause !is IOException) false else { if (attempt == 0L) emit(emptyPreferences()); delay(1_000); true } }
         .map { ScheduledBrew.fromJson(it[Keys.timer]) }
 
-    suspend fun setScheduledBrew(value: ScheduledBrew?) = context.dataStore.edit { p ->
+    override suspend fun setScheduledBrew(value: ScheduledBrew?) = edit { p ->
         if (value == null) p.remove(Keys.timer) else p[Keys.timer] = value.toJson()
     }
-    suspend fun setAccent(value: Accent) = context.dataStore.edit { it[Keys.accent] = value.name }
-    suspend fun setNavDisplay(value: NavDisplay) = context.dataStore.edit { it[Keys.navDisplay] = value.name }
+    suspend fun setAccent(value: Accent) = edit { it[Keys.accent] = value.name }
+    suspend fun setNavDisplay(value: NavDisplay) = edit { it[Keys.navDisplay] = value.name }
     /** Nouvelle machine : l'adresse et son nom Bluetooth ; le nom choisi pour l'ancienne est oublié. */
-    suspend fun setMachine(address: String, bleName: String) = context.dataStore.edit {
+    override suspend fun setMachine(address: String, bleName: String) = edit {
         if (it[Keys.machineAddress] != address) it[Keys.machineName] = ""
         it[Keys.machineAddress] = address; it[Keys.machineBleName] = bleName
     }
-    suspend fun setMachineBleName(name: String) = context.dataStore.edit { it[Keys.machineBleName] = name }
-    suspend fun setMachineName(name: String) = context.dataStore.edit { it[Keys.machineName] = name }
-    suspend fun setMachineFirmware(value: String) = context.dataStore.edit { it[Keys.machineFirmware] = value }
-    suspend fun setMetric(value: Boolean) = context.dataStore.edit { it[Keys.metric] = value }
-    suspend fun setAlertSound(value: Boolean) = context.dataStore.edit { it[Keys.alertSound] = value }
-    suspend fun setAlertVibration(value: Boolean) = context.dataStore.edit { it[Keys.alertVibration] = value }
-    suspend fun setLastBrew(teaId: Long) = context.dataStore.edit { it[Keys.lastTeaId] = teaId }
+    override suspend fun setMachineBleName(name: String) = edit { it[Keys.machineBleName] = name }
+    override suspend fun setMachineName(name: String) = edit { it[Keys.machineName] = name }
+    override suspend fun setMachineFirmware(value: String) = edit { it[Keys.machineFirmware] = value }
+    override suspend fun setMetric(value: Boolean) = edit { it[Keys.metric] = value }
+    suspend fun setAlertSound(value: Boolean) = edit { it[Keys.alertSound] = value }
+    suspend fun setAlertVibration(value: Boolean) = edit { it[Keys.alertVibration] = value }
+    override suspend fun setLastBrew(teaId: Long) = edit { it[Keys.lastTeaId] = teaId }
 
     /** Identifiant d'installation, créé au premier besoin puis gardé. */
-    suspend fun installId(): String {
+    override suspend fun installId(): String {
         var id = ""
         context.dataStore.edit { p -> id = p[Keys.installId] ?: java.util.UUID.randomUUID().toString().also { p[Keys.installId] = it } }
         return id
     }
+
+    private suspend fun edit(change: (MutablePreferences) -> Unit) { context.dataStore.edit { change(it) } }
 
     private inline fun <reified E : Enum<E>> enumOr(name: String?, fallback: E): E =
         enumValues<E>().firstOrNull { it.name == name } ?: fallback

@@ -72,7 +72,7 @@ object MachineLimits {
      * « 250 ml », ou en onces comme l'écran de la machine (50 ml = 2 oz … 350 ml = 12 oz) ;
      * les demi-pas de 25 ml prennent la moyenne de leurs voisins (275 ml = 9,5 oz).
      */
-    fun waterLabel(ml: Int, metric: Boolean = true, comma: Boolean = java.util.Locale.getDefault().language != "en"): String {
+    fun waterLabel(ml: Int, metric: Boolean = true, comma: Boolean): String {
         if (metric) return "$ml ml"
         val w = roundWater(ml)
         val lo = OUNCES[(w / 50 - 1).coerceIn(0, OUNCES.lastIndex)]
@@ -84,5 +84,5 @@ object MachineLimits {
     /** Onces affichées par BRU pour 50, 100, … 350 ml. */
     private val OUNCES = listOf(2, 3, 5, 7, 9, 10, 12)
 
-    fun steepLabel(seconds: Int): String = "%d:%02d".format(seconds / 60, seconds % 60)
+    fun steepLabel(seconds: Int): String = "%d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60)
 }

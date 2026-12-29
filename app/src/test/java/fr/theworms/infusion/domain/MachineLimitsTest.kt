@@ -49,11 +49,11 @@ class MachineLimitsTest {
         assertEquals("176 °F", MachineLimits.temperatureLabel(80, metric = false))
         assertEquals("113 °F", MachineLimits.temperatureLabel(45, metric = false))
         assertEquals("Max", MachineLimits.temperatureLabel(100, metric = false))
-        assertEquals("250 ml", MachineLimits.waterLabel(250))
-        assertEquals("3 oz", MachineLimits.waterLabel(50, metric = false))
-        assertEquals("9 oz", MachineLimits.waterLabel(250, metric = false))
+        assertEquals("250 ml", MachineLimits.waterLabel(250, comma = true))
+        assertEquals("3 oz", MachineLimits.waterLabel(50, metric = false, comma = true))
+        assertEquals("9 oz", MachineLimits.waterLabel(250, metric = false, comma = true))
         assertEquals("9,5 oz", MachineLimits.waterLabel(275, metric = false, comma = true))
         assertEquals("9.5 oz", MachineLimits.waterLabel(275, metric = false, comma = false))
-        assertEquals("12 oz", MachineLimits.waterLabel(350, metric = false))
+        assertEquals("12 oz", MachineLimits.waterLabel(350, metric = false, comma = false))
     }
 }

@@ -1,5 +1,5 @@
 [versions]
-# compileSdk 35, AGP 8.13, Kotlin 2.1 : versions éprouvées ensemble.
+# compileSdk 36, AGP 8.13, Kotlin 2.1 : versions éprouvées ensemble.
 agp = "8.13.2"
 kotlin = "2.1.0"
 ksp = "2.1.0-1.0.29"

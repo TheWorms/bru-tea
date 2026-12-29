@@ -191,6 +191,36 @@ class CatalogTest {
         assertEquals(mine, Catalog.mergeNotes(mine, assam))
     }
 
+    @Test fun `mise en garde reprise même si le thé a déjà des notes, avant le descriptif`() {
+        val e = Catalog.parse(sample).entries.first { it.id == "black-assam" }.copy(caution = "Demander l'avis d'un médecin.", description = "Amère et camphrée.")
+        val mine = Catalog.mergeNotes("Pour le soir.", e)
+        assertEquals("Pour le soir.\nDemander l'avis d'un médecin.\nAmère et camphrée.", mine)
+        assertEquals(mine, Catalog.mergeNotes(mine, e))
+        // Notes longues : c'est le descriptif qui est coupé.
+        assertTrue(Catalog.mergeNotes("x".repeat(260), e).contains("Demander l'avis d'un médecin."))
+    }
+
+    @Test fun `licence d'une photo, et crédit entier`() {
+        assertEquals("https://creativecommons.org/licenses/by-sa/3.0/", Catalog.licenceUrl("Neuchâtel Herbarium, CC BY-SA 3.0 (Wikimedia Commons)"))
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", Catalog.licenceUrl("Théothèque, CC BY 4.0"))
+        assertEquals("https://creativecommons.org/publicdomain/zero/1.0/", Catalog.licenceUrl("Untel, CC0 1.0"))
+        assertNull(Catalog.licenceUrl("Untel, domaine public"))
+        // Licence d'un pays, avant la version 4 : son texte à elle.
+        assertEquals("https://creativecommons.org/licenses/by-sa/2.0/fr/", Catalog.licenceUrl("Rama, CC BY-SA 2.0 fr (Wikimedia Commons)"))
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", Catalog.licenceUrl("Untel, CC BY 4.0 de Berlin"))
+        assertEquals("https://creativecommons.org/licenses/by-sa/3.0/", Catalog.licenceUrl("Untel, CC BY-SA 3.0 detail"))
+    }
+
+    @Test fun `mise en garde montrée à part, retirée du texte de la fiche`() {
+        val caution = "Déconseillée pendant la grossesse."
+        assertEquals("Amère et camphrée.", Catalog.withoutCaution("$caution Amère et camphrée.", caution))
+        assertEquals("Pour le soir.\nAmère.", Catalog.withoutCaution("Pour le soir.\n$caution\nAmère.", caution))
+        assertEquals("Pour le soir. Amère.", Catalog.withoutCaution("Pour le soir. $caution Amère.", caution))
+        assertEquals("", Catalog.withoutCaution(caution, caution))
+        assertEquals("Pour le soir.", Catalog.withoutCaution("Pour le soir.", caution))
+        assertEquals("Pour le soir.", Catalog.withoutCaution("Pour le soir.", null))
+    }
+
     @Test fun `notes découpées pour la fiche`() {
         val p = Catalog.splitNotes("3 g de thé pour 250 ml. Récolte d'automne, après la mousson.")
         assertEquals(3.0, p.grams!!, 0.0)

@@ -1,5 +1,7 @@
 package fr.theworms.infusion.ui.components
 
+import fr.theworms.infusion.ble.MachineLanguage
+import fr.theworms.infusion.text.displayedLanguage
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
@@ -119,11 +121,15 @@ fun SyncBadge(synced: Boolean, size: Dp = 24.dp, modifier: Modifier = Modifier) 
 @Composable
 fun Tea.specLine(): String = specLine(temperature, waterMl, steepSeconds)
 
+/** « 250 ml » ou « 9,5 oz », dans les unités choisies et la langue affichée (celle du téléphone peut être une autre). */
+@Composable
+fun waterLabel(ml: Int): String = MachineLimits.waterLabel(ml, Infusion.metric, comma = displayedLanguage() == MachineLanguage.FR)
+
 /** « 80 °C · 250 ml · 1:30 », dans les unités choisies. */
 @Composable
 fun specLine(temperature: Int, waterMl: Int, steepSeconds: Int): String {
     val metric = Infusion.metric
-    return "${MachineLimits.temperatureLabel(temperature, metric)} · ${MachineLimits.waterLabel(waterMl, metric)} · ${MachineLimits.steepLabel(steepSeconds)}"
+    return "${MachineLimits.temperatureLabel(temperature, metric)} · ${waterLabel(waterMl)} · ${MachineLimits.steepLabel(steepSeconds)}"
 }
 
 /** Carte d'un thé : photo, type, nom, réglages. `onFavorite` affiche l'étoile cliquable (onglet Thés). */

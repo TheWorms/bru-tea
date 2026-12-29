@@ -1,5 +1,9 @@
 package fr.theworms.infusion.ui
 
+import fr.theworms.infusion.ble.MachineController
+import fr.theworms.infusion.ble.BrewSession
+import fr.theworms.infusion.ble.BrewPhase
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.Role
@@ -78,7 +82,7 @@ class AccessibiliteTest {
         compose.onNodeWithText(s(R.string.chip_oolong)).assertIsSelected()
         compose.onNodeWithText(s(R.string.chip_green)).assertIsNotSelected()
         compose.onNodeWithContentDescription(s(R.string.label_water))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, MachineLimits.waterLabel(250, true)))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, MachineLimits.waterLabel(250, true, comma = true)))
     }
 
     @Test fun `édition, interrupteur lu avec son titre, nom manquant affiché là où il est, et on y remonte`() {
@@ -108,5 +112,42 @@ class AccessibiliteTest {
         compose.onNodeWithContentDescription(s(R.string.tab_home)).assertIsSelected()
         compose.onNodeWithContentDescription(s(R.string.tab_teas)).assertIsNotSelected().performClick()
         compose.onNodeWithContentDescription(s(R.string.tab_teas)).assertIsSelected()
+    }
+
+    /** L'app ouverte sur la fiche d'un thé, depuis l'accueil. */
+    private fun openTeaPage() {
+        insert(Tea(name = "Sencha", temperature = 80, waterMl = 250, steepSeconds = 90, favorite = true))
+        show { InfusionAppUi(app.container, AppSettings()) }
+        waitForText("Sencha")
+        compose.onAllNodesWithText("Sencha")[0].performClick()
+        waitForNode(s(R.string.edit_this_tea), shown = true)
+        compose.onNodeWithContentDescription(s(R.string.tab_home)).assertDoesNotExist()
+    }
+
+    private fun waitForNode(description: String, shown: Boolean) = compose.waitUntil(5_000) {
+        Thread.sleep(20)
+        compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() == shown
+    }
+
+    @Test fun `minuteur réglé depuis la fiche d'un thé, retour à l'accueil et pas à la fiche`() {
+        openTeaPage()
+        app.container.machine.showForCapture(timer = MachineController.TimerOutcome.Set)
+        waitForNode(s(R.string.edit_this_tea), shown = false)
+        compose.onNodeWithContentDescription(s(R.string.tab_home)).assertIsSelected()
+        // Et l'accueil y reste après un passage par un autre onglet.
+        compose.onNodeWithContentDescription(s(R.string.tab_teas)).performClick()
+        compose.onNodeWithContentDescription(s(R.string.tab_home)).performClick().assertIsSelected()
+        compose.onNodeWithContentDescription(s(R.string.edit_this_tea)).assertDoesNotExist()
+    }
+
+    @Test fun `infusion réduite depuis la fiche d'un thé, retour à l'accueil`() {
+        openTeaPage()
+        val now = System.currentTimeMillis()
+        app.container.machine.showForCapture(brew = BrewSession("Sencha", 80, 250, 90, phase = BrewPhase.STEEPING, accepted = true, commandSent = true, acceptedAt = now, steepStartedAt = now))
+        waitForNode(s(R.string.overlay_minimize), shown = true)
+        compose.onNodeWithContentDescription(s(R.string.overlay_minimize)).performClick()
+        waitForNode(s(R.string.edit_this_tea), shown = false)
+        compose.onNodeWithContentDescription(s(R.string.tab_home)).assertIsSelected()
+        app.container.machine.showForCapture()
     }
 }

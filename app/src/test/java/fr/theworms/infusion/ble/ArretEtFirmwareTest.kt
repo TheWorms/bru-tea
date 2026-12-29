@@ -17,7 +17,13 @@ class ArretEtFirmwareTest {
         assertEquals(BrewRules.StopCheck.STILL_BREWING, BrewRules.stopCheck(MachineTexts.DISPENSING))
         assertEquals(BrewRules.StopCheck.STOPPED, BrewRules.stopCheck(MachineTexts.STANDBY))
         assertEquals(BrewRules.StopCheck.STOPPED, BrewRules.stopCheck(MachineTexts.MENU))
+        assertEquals(BrewRules.StopCheck.STOPPED, BrewRules.stopCheck(MachineTexts.BLUETOOTH_MENU))
+        assertEquals(BrewRules.StopCheck.STOPPED, BrewRules.stopCheck(MachineTexts.ALARM_TIMER))
         assertEquals(BrewRules.StopCheck.UNKNOWN, BrewRules.stopCheck(null))
+        // Elle attend de l'eau, une tasse, le couvercle : l'infusion repart peut-être ensuite. Rien n'est affirmé.
+        assertEquals(BrewRules.StopCheck.UNKNOWN, BrewRules.stopCheck(MachineTexts.WARNING, 124))
+        assertEquals(BrewRules.StopCheck.UNKNOWN, BrewRules.stopCheck(MachineTexts.LID_REMINDER))
+        assertEquals(BrewRules.StopCheck.UNKNOWN, BrewRules.stopCheck(MachineTexts.ERROR))
         // « Bonne dégustation » (5/30) : la machine a fini, elle n'infuse plus.
         assertEquals(BrewRules.StopCheck.STOPPED, BrewRules.stopCheck(MachineTexts.BREWING, MachineTexts.SUB_ENJOY))
         assertEquals(BrewRules.StopCheck.STILL_BREWING, BrewRules.stopCheck(MachineTexts.BREWING, MachineTexts.SUB_STEEPING))

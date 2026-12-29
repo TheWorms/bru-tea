@@ -1,5 +1,10 @@
 package fr.theworms.infusion.ui.teas
 
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
+import fr.theworms.infusion.ui.components.waterLabel
 import fr.theworms.infusion.ui.brew.TimerSheet
 import androidx.compose.foundation.border
 import androidx.compose.runtime.setValue
@@ -19,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -51,7 +57,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -84,6 +92,8 @@ fun TeaPageScreen(
     onBrew: (Tea) -> Unit,
     /** Minuteur : la machine lancera ce thé seule à l'heure choisie. */
     onSchedule: (Tea, Int, Int) -> Unit = { _, _, _ -> },
+    /** La photo est-elle derrière la barre d'état ? (couleur des icônes d'Android) */
+    onPhotoOnTop: (Boolean) -> Unit = {},
 ) {
     val c = Infusion.colors
     var scheduling by rememberSaveable { mutableStateOf(false) }
@@ -93,16 +103,30 @@ fun TeaPageScreen(
     val tea by remember(teaId) { container.database.teas().observe(teaId) }.collectAsStateWithLifecycle(initialValue = null)
     val t = tea ?: return
     val parts = Catalog.splitNotes(t.notes)
+    // Relues quand la base arrive : crédit de la photo, et mise en garde de la fiche, montrée à part et pas une seconde
+    // fois dans le texte.
+    val catalogStatus by container.catalog.status.collectAsStateWithLifecycle()
+    val credit = remember(t.photoPath, t.photoSource, t.catalogId, catalogStatus.count, catalogStatus.version) { storedPhotoCredit(t, container.catalog) }
+    val caution = remember(t.catalogId, catalogStatus.count, catalogStatus.version) { t.catalogId?.let { container.catalog.entry(it) }?.caution }
+    val about = remember(parts.text, caution) { Catalog.withoutCaution(parts.text, caution) }
+    val scroll = rememberScrollState()
+    var photoPx by remember { mutableIntStateOf(0) }
+    // La photo se fond dans la page à partir de sa moitié.
+    val photoOnTop by remember { derivedStateOf { photoPx == 0 || scroll.value < photoPx / 2 } }
+    LaunchedEffect(photoOnTop) { onPhotoOnTop(photoOnTop) }
+    // Paysage ou petit écran : la photo laisse voir les réglages.
+    val photoHeight = (LocalConfiguration.current.screenHeightDp / 2).coerceIn(200, 400).dp
     val grams = parts.grams?.let { g -> Catalog.scaleDose(g, parts.gramsForMl ?: t.waterMl, t.waterMl) }
 
     Box(Modifier.fillMaxSize().background(c.background)) {
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f).verticalScroll(scroll)) {
                 // Photo fondue dans la page ; type, origine et nom posés sur son bas.
-                Box(Modifier.fillMaxWidth().height(400.dp)) {
-                    TeaPhoto(t, Modifier.fillMaxSize(), maxPx = 1400)
+                Box(Modifier.fillMaxWidth().heightIn(min = photoHeight).onSizeChanged { photoPx = it.height }) {
+                    // La photo suit la hauteur du bloc : un nom long en grande police l'agrandit au lieu d'en sortir.
+                    TeaPhoto(t, Modifier.matchParentSize(), maxPx = 1400)
                     Box(
-                        Modifier.fillMaxSize().background(
+                        Modifier.matchParentSize().background(
                             Brush.verticalGradient(
                                 0f to Color.Black.copy(alpha = 0.28f), 0.22f to Color.Transparent,
                                 0.45f to Color.Transparent, 1f to c.background,
@@ -128,7 +152,7 @@ fun TeaPageScreen(
                     ) {
                         Spec(R.drawable.ic_temp, MachineLimits.temperatureLabel(t.temperature, metric), stringResource(R.string.spec_temperature), Modifier.weight(1f))
                         SpecDivider()
-                        Spec(R.drawable.ic_drop, MachineLimits.waterLabel(t.waterMl, metric), stringResource(R.string.spec_water), Modifier.weight(1f))
+                        Spec(R.drawable.ic_drop, waterLabel(t.waterMl), stringResource(R.string.spec_water), Modifier.weight(1f))
                         SpecDivider()
                         Spec(R.drawable.ic_clock, MachineLimits.steepLabel(t.steepSeconds), stringResource(R.string.spec_steep), Modifier.weight(1f))
                     }
@@ -145,16 +169,25 @@ fun TeaPageScreen(
                             Column {
                                 Text(stringResource(R.string.dose_title, Catalog.formatGramsLabel(grams, displayedLanguage())), style = MaterialTheme.typography.titleMedium, color = c.ink)
                                 Text(
-                                    stringResource(R.string.dose_detail, MachineLimits.waterLabel(t.waterMl, metric)),
+                                    stringResource(R.string.dose_detail, waterLabel(t.waterMl)),
                                     style = MaterialTheme.typography.bodySmall, color = c.muted,
                                 )
                             }
                         }
                     }
-                    if (parts.text.isNotBlank()) {
+                    if (caution != null) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.heatSoft).padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(stringResource(R.string.page_caution), style = MaterialTheme.typography.labelSmall, color = c.heatInk)
+                            Text(caution, style = MaterialTheme.typography.bodyMedium, color = c.ink)
+                        }
+                    }
+                    if (about.isNotBlank()) {
                         Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(stringResource(R.string.page_about), style = MaterialTheme.typography.labelSmall, color = c.muted)
-                            Text(parts.text, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp), color = c.ink)
+                            Text(about, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp), color = c.ink)
                         }
                     }
                     if (parts.caffeineFree) {
@@ -167,6 +200,11 @@ fun TeaPageScreen(
                             Text(stringResource(R.string.tag_caffeine_free), style = MaterialTheme.typography.labelMedium, color = c.muted)
                         }
                     }
+                    // Les licences Creative Commons demandent l'auteur, la licence et la mention des retouches à côté de l'image.
+                    if (credit != null) Text(
+                        stringResource(R.string.page_photo_credit, credit), style = MaterialTheme.typography.bodySmall, color = c.muted,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
             }
             // « Infuser » rappelle les réglages envoyés à la machine.
@@ -175,30 +213,7 @@ fun TeaPageScreen(
                     .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
             ) {
                 // « Infuser » (réglages dessous) et « Programmer » (minuteur : la machine lancera ce thé seule).
-                Row(Modifier.fillMaxWidth().alpha(if (connected) 1f else 0.45f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        Modifier.weight(1.6f).heightIn(min = 62.dp).clip(RoundedCornerShape(20.dp))
-                            .background(c.accent).clickable(enabled = connected) { onBrew(t) }.padding(horizontal = 10.dp),
-                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(painterResource(R.drawable.ic_play), contentDescription = null, tint = c.onAccent, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(stringResource(R.string.action_brew), style = MaterialTheme.typography.titleMedium, color = c.onAccent)
-                            // Opaque : à 75 %, ces 12 sp tombaient sous 4,5:1 sur chacune des six couleurs.
-                            Text(specLine(t.temperature, t.waterMl, t.steepSeconds), style = MaterialTheme.typography.bodySmall, color = c.onAccent, maxLines = 1)
-                        }
-                    }
-                    Row(
-                        Modifier.weight(1f).heightIn(min = 62.dp).clip(RoundedCornerShape(20.dp)).border(1.5.dp, c.accent, RoundedCornerShape(20.dp))
-                            .clickable(enabled = connected) { scheduling = true }.padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(painterResource(R.drawable.ic_clock), contentDescription = null, tint = c.accentInk, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.action_schedule), style = MaterialTheme.typography.titleMedium, color = c.accentInk, maxLines = 1)
-                    }
-                }
+                BrewButtons(connected, specLine(t.temperature, t.waterMl, t.steepSeconds), onBrew = { onBrew(t) }, onSchedule = { scheduling = true })
                 if (!connected) {
                     Text(
                         whyNoBrew?.asString() ?: stringResource(R.string.machine_unreachable), style = MaterialTheme.typography.bodySmall, color = c.muted,
@@ -241,6 +256,49 @@ fun TeaPageScreen(
         }
     }
 }
+
+/**
+ * « Infuser » et « Programmer » côte à côte, ou l'un sous l'autre quand la largeur manque (petit écran, grande police) :
+ * à 360 et 393 dp, « Programmer » était coupé.
+ */
+@Composable
+internal fun BrewButtons(connected: Boolean, specs: String, onBrew: () -> Unit, onSchedule: () -> Unit) {
+    val c = Infusion.colors
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth().alpha(if (connected) 1f else 0.45f)) {
+        val brew: @Composable (Modifier) -> Unit = { m ->
+            Row(
+                m.heightIn(min = 62.dp).clip(RoundedCornerShape(20.dp)).background(c.accent)
+                    .clickable(enabled = connected, role = Role.Button, onClick = onBrew).padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.ic_play), contentDescription = null, tint = c.onAccent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text(stringResource(R.string.action_brew), style = MaterialTheme.typography.titleMedium, color = c.onAccent)
+                    // Opaque : à 75 %, ces 12 sp tombaient sous 4,5:1 sur chacune des six couleurs.
+                    Text(specs, style = MaterialTheme.typography.bodySmall, color = c.onAccent, maxLines = 1)
+                }
+            }
+        }
+        val schedule: @Composable (Modifier) -> Unit = { m ->
+            Row(
+                m.heightIn(min = 62.dp).clip(RoundedCornerShape(20.dp)).border(1.5.dp, c.accent, RoundedCornerShape(20.dp))
+                    .clickable(enabled = connected, role = Role.Button, onClick = onSchedule).padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.ic_clock), contentDescription = null, tint = c.accentInk, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.action_schedule), style = MaterialTheme.typography.titleMedium, color = c.accentInk, maxLines = 1)
+            }
+        }
+        if (maxWidth >= SIDE_BY_SIDE * fontScale) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { brew(Modifier.weight(1.25f)); schedule(Modifier.weight(1f)) }
+        else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { brew(Modifier.fillMaxWidth()); schedule(Modifier.fillMaxWidth()) }
+    }
+}
+
+/** Largeur qu'il faut aux deux boutons à taille de police normale (« Programmer » et les réglages entiers). */
+private val SIDE_BY_SIDE = 316.dp
 
 /** Fond des pastilles de synchro : même verre fumé, teinté brique (en attente) ou sauge (reçu). */
 private val SYNC_PENDING = Color(0x94964A3A) to Color(0xFFF4D3CB)

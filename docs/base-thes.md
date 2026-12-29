@@ -19,7 +19,7 @@ les changements poussés sur `main` y apparaissent tout seuls.
 | `duree_s` | ramenée à la durée de la machine la plus proche (10 s à 60 min) ; `0` = matcha, signalé |
 | `the_g` | dose recalculée pour le volume retenu (`the_g × volume ÷ eau_ml`), mise dans les notes |
 | `photo` | téléchargée (relative à `docs/`) quand on récupère le thé ; `null` = vignette de l'app |
-| `photo_credit` | écrit sous la photo dans la fiche d'édition quand elle vient de la base (« photo de ta base · … ») ; pas gardé avec le thé |
-| `notes`, `theine`, `precaution`, `a_revoir` | notes de départ : dose, « Sans théine », mise en garde, descriptif |
+| `photo_credit` | affiché sous la photo, sur la fiche et dans l'édition ; tous les crédits sont dans « À propos », où un appui ouvre la licence |
+| `notes`, `theine`, `precaution`, `a_revoir` | notes de départ : dose, « Sans théine », mise en garde, descriptif ; sur la fiche d'un thé, la mise en garde est relue dans la base et montrée à part, « À savoir avant de boire » |
 
 `redirections.json` n'est pas encore utilisé : un thé gardé sous l'`id` d'un doublon retiré de tea-db ne retrouve plus sa fiche, et ses notes automatiques sont alors gardées comme des notes écrites à la main.
