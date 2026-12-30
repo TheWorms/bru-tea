@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/TheWorms/bru-tea/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/TheWorms/bru-tea?label=version&color=5b7a45"></a>
   <img alt="Android 13 or later" src="https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="French and English" src="https://img.shields.io/badge/languages-French%20%7C%20English-8ca674">
+  <img alt="French, English and German" src="https://img.shields.io/badge/languages-French%20%7C%20English%20%7C%20German-8ca674">
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-informational"></a>
 </p>
 
@@ -24,7 +24,7 @@
 
 Infusion is an **unofficial** Android app for the BRU Maker One tea machine: start a tea from your phone and follow
 it to the cup, schedule it for later, keep your list of teas and send it to the machine. (Screenshots from the French
-version; the app also runs in English.)
+version; the app also runs in English and German.)
 
 ### What it does
 
@@ -81,7 +81,7 @@ Android SDK (compileSdk 36) and JDK 17 to 21:
 ./gradlew testDebugUnitTest      # JVM tests (Robolectric)
 ```
 
-After the tests, `app/build/captures/` holds screenshots of the main screens in French and English.
+After the tests, `app/build/captures/` holds screenshots of the main screens in French, English and German.
 
 A signed build (`assembleRelease`) reads its key from a properties file outside the repository
 (`infusion.releaseSigning`); without it, the release APK is unsigned.

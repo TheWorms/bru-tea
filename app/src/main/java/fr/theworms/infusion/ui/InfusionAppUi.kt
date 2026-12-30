@@ -113,11 +113,10 @@ import fr.theworms.infusion.ui.machine.MachineScreen
 import fr.theworms.infusion.ui.teas.TeasScreen
 import fr.theworms.infusion.ui.theme.Infusion
 import fr.theworms.infusion.ui.theme.NavDisplay
-import java.time.LocalTime
 
 enum class Tab(val route: String, @StringRes val label: Int, val icon: Int, val title: () -> Int) {
     HOME("accueil", R.string.tab_home, R.drawable.ic_home, {
-        val h = LocalTime.now().hour
+        val h = uiTime().hour
         if (h < 12) R.string.greeting_morning else if (h < 18) R.string.greeting_afternoon else R.string.greeting_evening
     }),
     TEAS("thes", R.string.tab_teas, R.drawable.ic_leaf, { R.string.tab_teas }),

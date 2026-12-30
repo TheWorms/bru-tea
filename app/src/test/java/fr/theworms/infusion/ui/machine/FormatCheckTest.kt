@@ -30,6 +30,10 @@ class FormatCheckTest {
         assertEquals("11/04 à 13:31", formatCheck(april11, pattern("values-fr"), Locale.FRANCE))
     }
 
+    @Test fun `allemand, le mois en lettres`() {
+        assertEquals("11. Apr. um 13:31", formatCheck(april11, pattern("values-de"), Locale.GERMANY))
+    }
+
     @Test fun `jamais vérifiée, un tiret`() {
         assertEquals("—", formatCheck(0, pattern("values-fr"), Locale.FRANCE))
     }

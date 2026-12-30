@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -40,6 +41,8 @@ data class AppSettings(
     val machineFirmware: String = "",
     /** Unités, reprises de la machine à la connexion. Sa langue n'est pas gardée ici : celle de l'app décide (AppLanguage). */
     val metric: Boolean = true,
+    /** Nombre de préréglages que l'app a écrit en dernier sur la machine associée ; null : jamais (elle montre peut-être les siens). */
+    val machinePresets: Int? = null,
     /** Dernier thé infusé, pour « Refaire ». */
     val lastTeaId: Long = 0,
     /** Bip et vibration quand la machine demande quelque chose ou qu'une infusion échoue (activés par défaut). */
@@ -60,6 +63,7 @@ interface MachineSettings {
     suspend fun setMachineName(name: String)
     suspend fun setMachineFirmware(value: String)
     suspend fun setMetric(value: Boolean)
+    suspend fun setMachinePresets(value: Int)
     suspend fun setLastBrew(teaId: Long)
     suspend fun installId(): String
 }
@@ -74,6 +78,7 @@ class SettingsStore(private val context: Context) : MachineSettings {
         val machineBleName = stringPreferencesKey("machine_nom_bluetooth")
         val machineFirmware = stringPreferencesKey("machine_firmware")
         val metric = booleanPreferencesKey("machine_metrique")
+        val machinePresets = intPreferencesKey("machine_prereglages")
         val lastTeaId = longPreferencesKey("dernier_the")
         /** Identifiant stable de cette installation (forme longue de la commande d'infusion), lu par [installId]. */
         val installId = stringPreferencesKey("installation")
@@ -105,6 +110,7 @@ class SettingsStore(private val context: Context) : MachineSettings {
         machineBleName = this[Keys.machineBleName].orEmpty(),
         machineFirmware = this[Keys.machineFirmware].orEmpty(),
         metric = this[Keys.metric] ?: true,
+        machinePresets = this[Keys.machinePresets],
         lastTeaId = this[Keys.lastTeaId] ?: 0,
         alertSound = this[Keys.alertSound] ?: true,
         alertVibration = this[Keys.alertVibration] ?: true,
@@ -122,15 +128,16 @@ class SettingsStore(private val context: Context) : MachineSettings {
     }
     suspend fun setAccent(value: Accent) = edit { it[Keys.accent] = value.name }
     suspend fun setNavDisplay(value: NavDisplay) = edit { it[Keys.navDisplay] = value.name }
-    /** Nouvelle machine : l'adresse et son nom Bluetooth ; le nom choisi pour l'ancienne est oublié. */
+    /** Nouvelle machine : l'adresse et son nom Bluetooth ; le nom choisi et le nombre de préréglages de l'ancienne sont oubliés. */
     override suspend fun setMachine(address: String, bleName: String) = edit {
-        if (it[Keys.machineAddress] != address) it[Keys.machineName] = ""
+        if (it[Keys.machineAddress] != address) { it[Keys.machineName] = ""; it.remove(Keys.machinePresets) }
         it[Keys.machineAddress] = address; it[Keys.machineBleName] = bleName
     }
     override suspend fun setMachineBleName(name: String) = edit { it[Keys.machineBleName] = name }
     override suspend fun setMachineName(name: String) = edit { it[Keys.machineName] = name }
     override suspend fun setMachineFirmware(value: String) = edit { it[Keys.machineFirmware] = value }
     override suspend fun setMetric(value: Boolean) = edit { it[Keys.metric] = value }
+    override suspend fun setMachinePresets(value: Int) = edit { it[Keys.machinePresets] = value }
     suspend fun setAlertSound(value: Boolean) = edit { it[Keys.alertSound] = value }
     suspend fun setAlertVibration(value: Boolean) = edit { it[Keys.alertVibration] = value }
     override suspend fun setLastBrew(teaId: Long) = edit { it[Keys.lastTeaId] = teaId }

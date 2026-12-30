@@ -49,6 +49,10 @@ data class MachineState(
     val problem: UiText? = null,
     /** Langue, unités et nombre de préréglages lus sur la machine, si elle les donne. */
     val setup: MachineSetup? = null,
+    /** Ces réglages ont été demandés, avec ou sans réponse : avant, l'app ne dit rien de la langue de l'écran. */
+    val setupAsked: Boolean = false,
+    /** [setup] vient de l'app, la machine ne l'a pas confirmé : son écran est peut-être resté dans une autre langue. */
+    val setupUnconfirmed: Boolean = false,
 ) {
     enum class Connection { NONE, OFFLINE, CONNECTING, CONNECTED }
     val connected get() = connection == Connection.CONNECTED
@@ -448,8 +452,6 @@ class MachineController(
         startReconnecting()
     }
 
-    fun clearSetupMessage() { _setupMessage.value = null }
-
     fun hasPermissions() = transport.hasPermissions()
     fun scan() = transport.scan()
 
@@ -671,14 +673,17 @@ class MachineController(
             // le nom choisi dans l'app (comme l'app de BRU, qui garde le sien sur le téléphone).
             link?.name?.trim()?.takeIf { it.isNotEmpty() }?.let { settings.setMachineBleName(it) }
             val machineName = settings.settings.first().machineDisplayName
-            _state.update { it.copy(address = address, connection = MachineState.Connection.CONNECTED, firmware = fw ?: if (otherMachine) null else it.firmware, setup = if (otherMachine) null else it.setup, name = machineName, problem = null) }
+            _state.update { it.copy(address = address, connection = MachineState.Connection.CONNECTED, firmware = fw ?: if (otherMachine) null else it.firmware, setup = if (otherMachine) null else it.setup, setupAsked = !greet && it.setupAsked, name = machineName, problem = null) }
             startPolling()
             // Réglages (42) lus avec la mise à l'heure, et seulement avec elle : une reconnexion automatique (retour au
-            // premier plan, reconnecteur, y compris pendant une infusion) ne les redemande pas, même restés sans réponse.
+            // premier plan, reconnecteur, y compris pendant une infusion) ne les redemande pas, même restés sans réponse, sauf si
+            // la question n'a pas pu être posée jusqu'au bout (liaison coupée entre-temps, machine en pleine infusion).
             // Un nouvel essai attend un geste (« Se connecter », langue, unités).
-            if (greet) {
-                greeted = true
-                scope.launch { readSetup() }
+            val ask = greet || !_state.value.setupAsked
+            if (greet) greeted = true
+            if (ask) scope.launch {
+                readSetup()
+                _state.update { it.copy(setupAsked = it.setupAsked || it.connected && it.status != null && it.status != MachineTexts.BREWING) }
             }
             // Liaison retrouvée pendant une infusion (machine muette) : la session n'est plus « liaison perdue ».
             _brew.update { b -> if (b != null && !b.finished && b.linkDown) b.copy(linkDown = false, message = null) else b }
@@ -1213,14 +1218,15 @@ class MachineController(
         val reply = sendAndAwait(MakerOneProtocol.setupRead(), timeoutMs = 2_000L) { it is Incoming.Unknown && MakerOneProtocol.parseSetupReply(it.bytes) != null }
         val setup = (reply as? Incoming.Unknown)?.let { MakerOneProtocol.parseSetupReply(it.bytes) } ?: return null
         android.util.Log.i("Infusion", "Réglages de la machine : ${MakerOneProtocol.hex((reply as Incoming.Unknown).bytes)} → $setup")
-        _state.update { it.copy(setup = setup) }
+        _state.update { it.copy(setup = setup, setupUnconfirmed = false) }
         settings.setMetric(setup.metric)
         return setup
     }
 
     /**
      * Change la langue ou les unités de l'écran de la machine sans toucher à son nombre de préréglages
-     * (relu avant ; 10 si elle ne le donne pas), puis relit pour confirmer. Renvoie le message à afficher.
+     * (relu avant ; si elle ne le donne pas, le dernier que l'app a écrit, ou 10), puis relit pour confirmer.
+     * Renvoie le message à afficher.
      */
     suspend fun changeSetup(language: MachineLanguage? = null, metric: Boolean? = null): UiText =
         exclusive(MachineOp.SETUP, text(R.string.machine_busy)) { applySetup(language, metric) }.also { _setupMessage.value = it }
@@ -1231,12 +1237,15 @@ class MachineController(
         val s = settings.settings.first()
         val lang = language?.code ?: before?.languageCode ?: appLanguage().code
         val units = metric ?: before?.metric ?: s.metric
-        val presets = before?.presets ?: MachineLimits.PRESETS
+        // Machine muette sur ses réglages : elle montre le nombre écrit par l'app la dernière fois. La liste des thés ne le dit
+        // pas : un thé lu sur la machine, modifié ou supprimé depuis n'y change rien. Jamais écrit : on ne cache rien.
+        val presets = before?.presets ?: s.machinePresets ?: MachineLimits.PRESETS
         val frame = MakerOneProtocol.setup(lang, units, presets, before?.time ?: 0)
         if (transport.write(frame) != WriteResult.OK) return text(R.string.setup_send_failed)
         // Ce qui vient d'être écrit fait foi jusqu'à la prochaine lecture : une synchronisation ou un
         // changement d'unités ne remet pas l'ancienne langue.
-        _state.update { it.copy(setup = MachineSetup(lang, units, before?.time ?: 0, presets)) }
+        _state.update { it.copy(setup = MachineSetup(lang, units, before?.time ?: 0, presets), setupUnconfirmed = true) }
+        rememberPresets(presets)
         if (metric != null) settings.setMetric(metric)
         delay(500)
         val after = readSetup()
@@ -1260,8 +1269,15 @@ class MachineController(
         val ok = transport.write(frame) == WriteResult.OK
         // Ce qui vient d'être écrit fait foi, même si les réglages n'ont pas pu être lus (comme dans applySetup) :
         // un changement de langue ou d'unités ensuite ne remet pas 10 préréglages.
-        if (ok) _state.update { it.copy(setup = sent) }
+        if (ok) {
+            _state.update { it.copy(setup = sent, setupUnconfirmed = it.setupUnconfirmed || current == null) }
+            rememberPresets(presets)
+        }
         return ok
+    }
+
+    private suspend fun rememberPresets(presets: Int) {
+        try { settings.setMachinePresets(presets) } catch (e: java.io.IOException) { android.util.Log.w("Infusion", "nombre de préréglages non enregistré", e) }
     }
 
     /**

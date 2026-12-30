@@ -29,8 +29,8 @@ android {
         minSdk = 33
         targetSdk = 36
         // Bump CONJOINT : versionName ET versionCode. Le numéro est commun à l'APK de GitHub et au paquet Google Play.
-        versionCode = 28
-        versionName = "0.1.27"
+        versionCode = 29
+        versionName = "0.1.28"
 
         // Vrai dans la seule variante « play » : les mises à jour viennent du Play Store, jamais de GitHub (règle de Google).
         buildConfigField("boolean", "PLAY_STORE", "false")
@@ -77,13 +77,13 @@ android {
         compose = true
         buildConfig = true
     }
-    // L'app n'existe qu'en anglais et en français : les textes des bibliothèques dans d'autres langues ne partent pas, et
-    // un téléphone réglé en allemand puis français prend le français.
+    // L'app existe en anglais, français et allemand : les textes des bibliothèques dans d'autres langues ne partent pas, et
+    // un téléphone réglé en italien puis français prend le français.
     androidResources {
-        localeFilters += listOf("en", "fr")
+        localeFilters += listOf("en", "fr", "de")
     }
-    // Paquet Google Play : les deux langues partent sur tous les téléphones. Découpées par langue, l'anglais seul serait
-    // installé sur un téléphone anglais, et le choix « Français » de l'app resterait sans effet.
+    // Paquet Google Play : toutes les langues partent sur tous les téléphones. Découpées, une langue choisie pour Infusion
+    // dans les réglages d'Android pourrait manquer.
     bundle {
         language { enableSplit = false }
     }

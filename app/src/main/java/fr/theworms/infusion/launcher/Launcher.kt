@@ -237,7 +237,7 @@ class LauncherTiles(private val app: Context, private val settings: SettingsStor
 
         private fun specs(context: Context, r: WidgetFace.Repeat): String = listOf(
             MachineLimits.temperatureLabel(r.temperature, r.metric),
-            MachineLimits.waterLabel(r.waterMl, r.metric, comma = AppLanguage.current(context) == MachineLanguage.FR),
+            MachineLimits.waterLabel(r.waterMl, r.metric, comma = AppLanguage.current(context) != MachineLanguage.EN),
             MachineLimits.steepLabel(r.steepSeconds),
         ).joinToString(" · ")
     }

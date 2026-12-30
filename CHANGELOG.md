@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 0.1.28
+- En allemand : l'app, le widget, les notifications et les mises en garde de la base de thés. Les noms, origines et
+  descriptions de la base restent en français.
+- Plus de menu de langue : l'app prend celle du téléphone (français, anglais ou allemand). Pour une autre : paramètres d'Android,
+  Applications › Infusion › Langue. Une langue choisie dans l'ancien menu reste en place ; elle se change au même endroit.
+- Onglet Machine : si l'écran de la machine n'est pas dans la langue de l'app, un bouton l'y met.
+- Machine qui ne donne pas ses réglages : après une synchronisation faite avec cette version, changer sa langue ou ses
+  unités ne fait plus revenir les anciens préréglages. L'app prévient que les deux partent ensemble.
+
 ## 0.1.27
 - Essayer sans machine : sur l'accueil et sur l'écran d'association, une machine simulée montre l'app (infusion de
   20 secondes, minuteur, demandes d'eau et de tasse, synchronisation). Ni Bluetooth ni autorisation ; rien n'est piloté.

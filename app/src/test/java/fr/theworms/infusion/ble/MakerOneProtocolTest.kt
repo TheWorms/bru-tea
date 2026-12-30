@@ -144,11 +144,14 @@ class MakerOneProtocolTest {
         val reply = MakerOneProtocol.frame(43, byteArrayOf(0, 0, 0, 9), 8)
         assertEquals(MachineSetup(0, false, 0, 9), MakerOneProtocol.parseSetupReply(reply))
         assertEquals(MachineLanguage.EN, MakerOneProtocol.parseSetupReply(reply)?.languageCode?.let(MachineLanguage::of))
-        // Machine en allemand (2) : langue non proposée par l'app.
-        assertNull(MakerOneProtocol.parseSetupReply(MakerOneProtocol.frame(43, byteArrayOf(2, 1, 0, 9), 8))?.languageCode?.let(MachineLanguage::of))
+        assertEquals(MachineLanguage.DE, MakerOneProtocol.parseSetupReply(MakerOneProtocol.frame(43, byteArrayOf(2, 1, 0, 9), 8))?.languageCode?.let(MachineLanguage::of))
+        // Machine en espagnol (3) : langue non proposée par l'app.
+        assertNull(MakerOneProtocol.parseSetupReply(MakerOneProtocol.frame(43, byteArrayOf(3, 1, 0, 9), 8))?.languageCode?.let(MachineLanguage::of))
         assertEquals(MachineLanguage.FR, MachineLanguage.ofTag("fr-FR"))
         assertEquals(MachineLanguage.EN, MachineLanguage.ofTag("en"))
-        assertNull(MachineLanguage.ofTag("de"))
+        assertEquals(MachineLanguage.DE, MachineLanguage.ofTag("de-AT"))
+        assertEquals("code de la machine pour l'allemand", 2, MachineLanguage.DE.code)
+        assertNull(MachineLanguage.ofTag("es"))
         // Valeurs impossibles ou autre code : rien n'est repris.
         assertNull(MakerOneProtocol.parseSetupReply(MakerOneProtocol.frame(43, byteArrayOf(7, 1, 0, 9), 8)))
         assertNull(MakerOneProtocol.parseSetupReply(MakerOneProtocol.frame(43, byteArrayOf(1, 1, 0, 30), 8)))

@@ -115,11 +115,12 @@ internal class FakeSettings(timer: ScheduledBrew? = null) : MachineSettings {
     override suspend fun setScheduledBrew(value: ScheduledBrew?) { if (full) throw IOException("plein"); scheduledBrew.value = value }
     /** La machine associée ne s'enregistre plus (stockage plein). */
     var stuck = false
-    override suspend fun setMachine(address: String, bleName: String) { if (stuck) throw IOException("plein"); settings.value = settings.value.copy(machineAddress = address, machineBleName = bleName) }
+    override suspend fun setMachine(address: String, bleName: String) { if (stuck) throw IOException("plein"); settings.value = settings.value.run { copy(machineAddress = address, machineBleName = bleName, machinePresets = machinePresets.takeIf { machineAddress == address }) } }
     override suspend fun setMachineBleName(name: String) {}
     override suspend fun setMachineName(name: String) {}
     override suspend fun setMachineFirmware(value: String) {}
     override suspend fun setMetric(value: Boolean) {}
+    override suspend fun setMachinePresets(value: Int) { settings.value = settings.value.copy(machinePresets = value) }
     override suspend fun setLastBrew(teaId: Long) { settings.value = settings.value.copy(lastTeaId = teaId) }
     override suspend fun installId() = "essai"
 }

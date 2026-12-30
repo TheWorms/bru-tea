@@ -90,6 +90,7 @@ import fr.theworms.infusion.ui.components.specLine
 import fr.theworms.infusion.ui.theme.AlertError
 import fr.theworms.infusion.ui.theme.AlertWarn
 import fr.theworms.infusion.ui.theme.Infusion
+import fr.theworms.infusion.ui.uiClock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -114,9 +115,9 @@ fun BrewOverlay(
 ) {
     val c = Infusion.colors
     val scope = rememberCoroutineScope()
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(uiClock()) }
     var retrying by remember { mutableStateOf(false) }
-    LaunchedEffect(session.finished) { while (!session.finished) { now = System.currentTimeMillis(); delay(500) } }
+    LaunchedEffect(session.finished) { while (!session.finished) { now = uiClock(); delay(500) } }
     // Retour pendant l'infusion : l'app passe en arrière-plan, l'infusion continue (suivie en notification).
     // Pendant un réessai, Retour ne ferme pas plus que « Fermer » (inactif) : la relance a besoin de sa fenêtre.
     val activity = LocalActivity.current

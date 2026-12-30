@@ -14,8 +14,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import fr.theworms.infusion.ble.MachineOp
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 import fr.theworms.infusion.text.text
 import fr.theworms.infusion.text.asString
 import fr.theworms.infusion.text.UiText
@@ -271,28 +269,21 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
 
         SectionTitle(stringResource(R.string.machine_section_settings))
         Card {
-            // Langue : celle de l'app (gardée par Android) et de l'écran de la machine, connectée ou non.
+            // Langue : l'app suit le téléphone (ou le choix fait dans les paramètres d'Android), sans menu ici. Seul l'écran de la
+            // machine se règle, d'un bouton, et seulement quand il n'est pas (ou ne se dit pas) dans la langue de l'app.
             // Unités : lues sur la machine à la connexion, changées seulement connectée (puis relues).
             val canChange = state.connected && !setupBusy && operation == null
-            Label(stringResource(R.string.machine_language))
-            Segmented(MachineLanguage.entries.map { it to it.label }, appLanguage, { l ->
-                if (l != appLanguage) {
-                    setupLocal = true
-                    val appContext = context.applicationContext
-                    // Hors de l'écran : changer la langue de l'app le recrée.
-                    container.appScope.launch {
-                        if (machine.state.value.connected) machine.changeSetup(language = l) else machine.clearSetupMessage()
-                        withContext(Dispatchers.Main) { AppLanguage.set(appContext, l) }
-                    }
-                }
-            }, enabled = !setupBusy && !busy)
-            val machineLanguage = state.setup?.languageCode
-            if (state.connected && machineLanguage != null && machineLanguage != appLanguage.code) {
+            // Écrite par l'app sans que la machine confirme : le bouton reste, pour recommencer.
+            val machineLanguage = state.setup?.languageCode?.takeUnless { state.setupUnconfirmed }
+            // Rien tant que les réglages ne sont pas lus : la machine n'a pas encore eu le temps de répondre.
+            if (state.connected && machineLanguage != appLanguage.code && (machineLanguage != null || state.setupAsked)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        MachineLanguage.of(machineLanguage)?.let { stringResource(R.string.machine_language_differs, stringResource(it.nameRes)) }
-                            ?: stringResource(R.string.machine_language_differs_other),
-                        style = MaterialTheme.typography.bodySmall, color = c.heatInk, modifier = Modifier.weight(1f),
+                        when (val shown = machineLanguage?.let(MachineLanguage::of)) {
+                            null -> stringResource(if (machineLanguage == null) R.string.machine_language_unknown else R.string.machine_language_differs_other)
+                            else -> stringResource(R.string.machine_language_differs, stringResource(shown.nameRes))
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = if (machineLanguage == null) c.muted else c.heatInk, modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(10.dp))
                     SmallAction(stringResource(R.string.machine_language_apply, stringResource(appLanguage.nameRes)), filled = false, enabled = canChange && !busy) {
@@ -310,6 +301,10 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
                 when {
                     setupBusy -> stringResource(R.string.machine_sending)
                     setupInfo != null -> setupInfo!!.asString()
+                    // La même trame porte langue et unités : machine muette, changer l'une écrit aussi l'autre.
+                    state.connected && state.setup == null && state.setupAsked ->
+                        stringResource(R.string.sync_confirm_setup, stringResource(appLanguage.nameRes), if (settings.metric) "°C · ml" else "°F · oz") + " " +
+                            stringResource(R.string.machine_settings_hint)
                     state.connected -> stringResource(R.string.machine_settings_hint)
                     else -> stringResource(R.string.machine_settings_offline)
                 },
@@ -426,8 +421,8 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
             val status by container.catalog.status.collectAsStateWithLifecycle()
             val teaDao = container.database.teas()
             var askUnknown by rememberSaveable { mutableStateOf(false) }
-            // Langue affichée, pas celle du téléphone : un téléphone allemand montre l'app en anglais.
-            val locale = if (displayedLanguage() == MachineLanguage.FR) java.util.Locale.FRENCH else java.util.Locale.ENGLISH
+            // Langue affichée, pas celle du téléphone : un téléphone italien montre l'app en anglais.
+            val locale = java.util.Locale.forLanguageTag(displayedLanguage().tag)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when {

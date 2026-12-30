@@ -42,15 +42,21 @@ data class CatalogEntry(
     val unsuitable: UiText?,
     /** Vrai si une valeur a dû être corrigée pour la machine. */
     val adjusted: Boolean,
+    /** La mise en garde en allemand ; null : l'anglaise, sinon la française. */
+    val cautionDe: String? = null,
 ) {
     /** Nom et autres noms normalisés une seule fois (recherche et suggestions à chaque lettre tapée). */
     val searchKeys: List<String> = (listOf(name) + aliases).map(::normalizeForSearch).filter { it.isNotEmpty() }
 
     /** Mise en garde dans la langue de l'app. */
-    fun cautionIn(language: MachineLanguage): String? = if (language == MachineLanguage.EN) cautionEn ?: caution else caution
+    fun cautionIn(language: MachineLanguage): String? = when (language) {
+        MachineLanguage.FR -> caution
+        MachineLanguage.EN -> cautionEn ?: caution
+        MachineLanguage.DE -> cautionDe ?: cautionEn ?: caution
+    }
 
     /** Dans toutes les langues : un thé enregistré garde celle du jour où sa fiche a été reprise. */
-    val cautions: List<String> get() = listOfNotNull(caution, cautionEn).distinct()
+    val cautions: List<String> get() = listOfNotNull(caution, cautionEn, cautionDe).distinct()
 }
 
 object Catalog {
@@ -67,8 +73,8 @@ object Catalog {
     const val ID_MAX = 40
     /** Un crédit coupé n'en est plus un (auteur, licence) : large, seulement contre un fichier abîmé. */
     const val CREDIT_MAX = 300
-    /** Début de la note des thés repris des préréglages de la machine (français, anglais) : remplacée par la fiche de la base. */
-    val IMPORT_NOTE_PREFIXES = listOf("Repris du préréglage", "From machine preset")
+    /** Début de la note des thés repris des préréglages de la machine (français, anglais, allemand) : remplacée par la fiche de la base. */
+    val IMPORT_NOTE_PREFIXES = listOf("Repris du préréglage", "From machine preset", "Aus Voreinstellung")
 
     private val json = Json { isLenient = true }
 
@@ -104,10 +110,13 @@ object Catalog {
         val steep = MachineLimits.roundSteep(rawSteep)
         // Dose : the_g × volume ÷ eau_ml (FORMAT.md), arrondie à 0,5 g.
         val grams = o.num("the_g")?.let { g -> scaleDose(g, rawWater, water) }
-        val warnings = listOf("a_revoir", "precaution").mapNotNull { key -> o.str(key)?.takeIf { it.isNotBlank() }?.let { fr -> fr to (o.str("${key}_en")?.ifBlank { null } ?: Cautions.english(fr)) } }
-        val caution = warnings.joinToString(" ") { it.first }.ifBlank { null }
+        val warnings = listOf("a_revoir", "precaution").mapNotNull { key -> o.str(key)?.takeIf { it.isNotBlank() }?.let { key to it } }
+        val caution = warnings.joinToString(" ") { it.second }.ifBlank { null }
         // Une partie sans traduction reste en français : une mise en garde ne se tait pas.
-        val cautionEn = if (warnings.any { it.second != null }) warnings.joinToString(" ") { it.second ?: it.first } else null
+        fun translated(suffix: String, known: (String) -> String?): String? {
+            val parts = warnings.map { (key, fr) -> fr to (o.str("${key}_$suffix")?.ifBlank { null } ?: known(fr)) }
+            return if (parts.any { it.second != null }) parts.joinToString(" ") { it.second ?: it.first }.take(NOTES_MAX) else null
+        }
         return CatalogEntry(
             id = id,
             name = name.take(NAME_MAX),
@@ -122,7 +131,8 @@ object Catalog {
             description = o.str("notes")?.trim().orEmpty().take(NOTES_MAX),
             caffeineFree = o.str("theine") == "non",
             caution = caution?.take(NOTES_MAX),
-            cautionEn = cautionEn?.take(NOTES_MAX),
+            cautionEn = translated("en", Cautions::english),
+            cautionDe = translated("de", Cautions::german),
             unsuitable = unsuitable,
             adjusted = unsuitable == null && (temp != rawTemp || water != rawWater || steep != rawSteep),
         )
@@ -145,8 +155,12 @@ object Catalog {
      */
     fun notesFor(e: CatalogEntry, language: MachineLanguage = MachineLanguage.FR): String = listOfNotNull(
         e.teaGrams?.let { g ->
-            if (language == MachineLanguage.EN) "${formatGramsLabel(g, language)} g of tea for ${e.waterMl} ml."
-            else "${formatGramsLabel(g, language)} g de thé pour ${e.waterMl} ml."
+            val grams = formatGramsLabel(g, language)
+            when (language) {
+                MachineLanguage.FR -> "$grams g de thé pour ${e.waterMl} ml."
+                MachineLanguage.EN -> "$grams g of tea for ${e.waterMl} ml."
+                MachineLanguage.DE -> "$grams g Tee für ${e.waterMl} ml."
+            }
         },
         if (e.caffeineFree) CAFFEINE_FREE.getValue(language) else null,
         e.cautionIn(language),
@@ -165,8 +179,8 @@ object Catalog {
         return e.cautions.fold(notes) { t, known -> t.replace(known, shown) }
     }
 
-    private val CAFFEINE_FREE = mapOf(MachineLanguage.FR to "Sans théine.", MachineLanguage.EN to "Caffeine-free.")
-    private val DOSE = Regex("^(\\d+(?:[.,]\\d+)?) g (?:de thé pour|of tea for) (\\d+) ml\\.")
+    private val CAFFEINE_FREE = mapOf(MachineLanguage.FR to "Sans théine.", MachineLanguage.EN to "Caffeine-free.", MachineLanguage.DE to "Koffeinfrei.")
+    private val DOSE = Regex("^(\\d+(?:[.,]\\d+)?) g (?:de thé pour|of tea for|Tee für) (\\d+) ml\\.")
 
     /** Notes découpées pour la fiche d'un thé : la dose en tête, « Sans théine. » (ou en anglais), puis le reste (descriptif, notes à soi). */
     data class NoteParts(val grams: Double?, val gramsForMl: Int?, val caffeineFree: Boolean, val text: String)
@@ -234,7 +248,7 @@ object Catalog {
 
     private val CC = Regex("CC (BY(?:-SA)?) (\\d\\.\\d)(?: ([a-z]{2})\\b)?")
 
-    /** « 3 », « 2,5 » en français, « 2.5 » en anglais. */
+    /** « 3 », « 2,5 » en français et en allemand, « 2.5 » en anglais. */
     fun formatGramsLabel(g: Double, language: MachineLanguage = MachineLanguage.FR): String =
         if (g % 1.0 == 0.0) g.toInt().toString() else if (language == MachineLanguage.EN) g.toString() else g.toString().replace('.', ',')
 

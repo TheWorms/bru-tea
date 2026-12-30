@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -34,6 +35,8 @@ import fr.theworms.infusion.R
 import fr.theworms.infusion.ble.BrewPhase
 import fr.theworms.infusion.ble.BrewProblem
 import fr.theworms.infusion.ble.BrewSession
+import fr.theworms.infusion.ble.MachineLanguage
+import fr.theworms.infusion.ble.MachineSetup
 import fr.theworms.infusion.ble.MachineState
 import fr.theworms.infusion.data.AppSettings
 import fr.theworms.infusion.data.Tea
@@ -55,6 +58,7 @@ import fr.theworms.infusion.ui.theme.InfusionTheme
 import fr.theworms.infusion.ui.theme.NavDisplay
 import fr.theworms.infusion.ui.theme.ThemeMode
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,7 +69,7 @@ import java.io.File
 
 /**
  * Captures des écrans principaux au format d'un grand téléphone (412 × 915 dp), en sombre et
- * ambre comme chez lui, en français et en anglais : build/captures/<langue>-<écran>.png. Sert à repérer
+ * ambre comme chez lui, en français, en anglais et en allemand : build/captures/<langue>-<écran>.png. Sert à repérer
  * un texte coupé ou débordant sans téléphone ; rien n'est comparé automatiquement, sauf en paysage et en
  * grande police, où les boutons de l'accueil et de la fenêtre d'infusion doivent garder leur hauteur.
  */
@@ -82,6 +86,9 @@ class EcransCaptureTest {
 
     @Config(qualifiers = "en-w412dp-h915dp-xxhdpi", sdk = [35])
     @Test fun `écrans en anglais`() = captureAll("en")
+
+    @Config(qualifiers = "de-w412dp-h915dp-xxhdpi", sdk = [35])
+    @Test fun `écrans en allemand`() = captureAll("de")
 
     @Config(qualifiers = "fr-w915dp-h412dp-land-xxhdpi", sdk = [35])
     @Test fun `accueil et infusion en paysage`() = captureCramped("fr-paysage")
@@ -110,7 +117,7 @@ class EcransCaptureTest {
         }
         // Minuteur (0.1.25) : la feuille « Programmer », puis l'accueil avec le thé programmé demain à 7:00.
         shot("$lang-programmer") {
-            Box(Modifier.fillMaxSize().background(Infusion.colors.card)) { TimerSheetContent("Sencha", 80, 250, 90, dose = "4,5 g de thé", onConfirm = { _, _ -> }) }
+            Box(Modifier.fillMaxSize().background(Infusion.colors.card)) { TimerSheetContent("Sencha", 80, 250, 90, dose = when (lang) { "fr" -> "4,5 g de thé"; "de" -> "4,5 g Tee"; else -> "4.5 g of tea" }, onConfirm = { _, _ -> }) }
         }
         val start = TimerPlan.startAt(System.currentTimeMillis(), 7, 0)
         runBlocking { container.settings.setScheduledBrew(ScheduledBrew("Sencha", 80, 250, 90, ids[1], 7, 0, start)) }
@@ -127,6 +134,18 @@ class EcransCaptureTest {
         shot("$lang-demo-accueil", "Sencha") { InfusionAppUi(container, settings) }
         shot("$lang-demo-machine") { MachineScreen(container, settings, onPair = {}, onRequestPermissions = {}) }
         runBlocking { container.machine.leaveDemo() }
+        // Sans menu de langue (0.1.28) : l'écran de la machine dans une autre langue que l'app, puis dans la même.
+        val other = if (lang == "en") MachineLanguage.FR else MachineLanguage.EN
+        // Puis en espagnol (que l'app n'a pas), sans réponse de la machine, et pendant la lecture (rien à dire encore).
+        val same = requireNotNull(MachineLanguage.ofTag(lang)).code
+        for ((name, code) in listOf("autre-langue" to other.code, "meme-langue" to same, "espagnol" to 3, "langue-inconnue" to null, "lecture-en-cours" to null)) {
+            container.machine.showForCapture(MachineState("AA:BB:CC:DD:EE:FF", "Maker One", MachineState.Connection.CONNECTED, status = 1, subStatus = 0, setup = code?.let { MachineSetup(it, true, 0, 10) }, setupAsked = name != "lecture-en-cours"))
+            shot("$lang-machine-$name", scrollTo = R.string.options_title) { MachineScreen(container, settings, onPair = {}, onRequestPermissions = {}) }
+            val said = mapOf("espagnol" to R.string.machine_language_differs_other, "langue-inconnue" to R.string.machine_language_unknown)[name]
+            if (said != null) compose.onNodeWithText(app.getString(said)).assertExists()
+            val button = app.getString(R.string.machine_language_apply, app.getString(requireNotNull(MachineLanguage.ofTag(lang)).nameRes))
+            assertEquals("bouton de langue de la machine ($name)", if (name in setOf("autre-langue", "espagnol", "langue-inconnue")) 1 else 0, compose.onAllNodesWithText(button).fetchSemanticsNodes().size)
+        }
     }
 
     @Composable
@@ -222,7 +241,7 @@ class EcransCaptureTest {
         }
     }
 
-    private fun shot(name: String, waitFor: String? = null, content: @Composable () -> Unit) {
+    private fun shot(name: String, waitFor: String? = null, scrollTo: Int? = null, content: @Composable () -> Unit) {
         screen = content
         if (waitFor != null) runCatching {
             compose.waitUntil(5_000) {
@@ -231,6 +250,7 @@ class EcransCaptureTest {
             }
         }.onFailure { println("[$name] « $waitFor » absent :\n" + compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 6).take(3000)) }
         compose.waitForIdle()
+        scrollTo?.let { compose.onNodeWithText(app.getString(it)).performScrollTo(); compose.waitForIdle() }
         // Dessin direct de la fenêtre (captureToImage attend un rendu matériel que Robolectric ne fait pas).
         val view = compose.activity.window.decorView
         val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)

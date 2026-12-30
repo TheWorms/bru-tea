@@ -175,7 +175,7 @@
     <string name="machine_firmware_title">Firmware</string>
     <string name="machine_firmware_unknown">unknown</string>
     <string name="machine_image">The tea machine</string>
-    <string name="machine_language">Language of the app and the machine’s screen</string>
+    <string name="machine_language_unknown">The machine does not say which language its screen is in.</string>
     <string name="machine_language_apply">Set the machine to %1$s</string>
     <string name="machine_language_differs">The machine’s screen is in %1$s.</string>
     <string name="machine_name_hint">%1$d / %2$d · the machine does not send its name back: it is kept in the app and sent to its screen.</string>
@@ -194,8 +194,8 @@
     <string name="machine_section_settings">Machine settings</string>
     <string name="machine_sending">Sending to the machine…</string>
     <string name="machine_busy">Something is already being sent to the machine.</string>
-    <string name="machine_settings_hint">The language and units apply to the app and the machine’s screen.</string>
-    <string name="machine_settings_offline">Offline, the language and units only change in the app; connect the machine to set its screen.</string>
+    <string name="machine_settings_hint">Infusion follows your phone’s language (English, French or German), unless you pick another one in Android: Settings › Apps › Infusion › Language. The units apply to the app and the machine’s screen.</string>
+    <string name="machine_settings_offline">Infusion follows your phone’s language (English, French or German), unless you pick another one in Android: Settings › Apps › Infusion › Language. Offline, the units only change in the app; connect the machine to set its screen.</string>
     <string name="machine_sync">Sync to the machine</string>
     <string name="machine_sync_hint">Nothing is written to the machine without “Sync”. The green logo means the machine received and accepted the tea.</string>
     <string name="machine_units">Units</string>
@@ -437,6 +437,7 @@
     </plurals>
     <string name="language_name_fr">French</string>
     <string name="language_name_en">English</string>
+    <string name="language_name_de">German</string>
     <string name="lang_code">en</string>
     <string name="machine_language_differs_other">The machine’s screen is in another language.</string>
     <string name="brew_stop_failed">The stop could not be sent: the machine is out of range.</string>

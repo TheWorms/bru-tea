@@ -174,7 +174,7 @@
     <string name="machine_firmware_title">Firmware</string>
     <string name="machine_firmware_unknown">inconnu</string>
     <string name="machine_image">La machine à thé</string>
-    <string name="machine_language">Langue de l’app et de l’écran de la machine</string>
+    <string name="machine_language_unknown">La machine ne dit pas dans quelle langue est son écran.</string>
     <string name="machine_language_apply">Mettre la machine en %1$s</string>
     <string name="machine_language_differs">L’écran de la machine est en %1$s.</string>
     <string name="machine_name_hint">%1$d / %2$d · la machine ne renvoie pas son nom : il est gardé dans l’app et envoyé à son écran.</string>
@@ -193,8 +193,8 @@
     <string name="machine_section_settings">Réglages de la machine</string>
     <string name="machine_sending">Envoi à la machine…</string>
     <string name="machine_busy">Un envoi à la machine est déjà en cours.</string>
-    <string name="machine_settings_hint">La langue et les unités servent à l’app et à l’écran de la machine.</string>
-    <string name="machine_settings_offline">Hors connexion, la langue et les unités ne changent que dans l’app ; connecte la machine pour régler son écran.</string>
+    <string name="machine_settings_hint">Infusion suit la langue du téléphone (français, anglais ou allemand), sauf si tu en choisis une autre dans Android : Paramètres › Applications › Infusion › Langue. Les unités servent à l’app et à l’écran de la machine.</string>
+    <string name="machine_settings_offline">Infusion suit la langue du téléphone (français, anglais ou allemand), sauf si tu en choisis une autre dans Android : Paramètres › Applications › Infusion › Langue. Hors connexion, les unités ne changent que dans l’app ; connecte la machine pour régler son écran.</string>
     <string name="machine_sync">Synchroniser sur la machine</string>
     <string name="machine_sync_hint">Rien n’est écrit sur la machine sans « Synchroniser ». Le logo vert dit que la machine a reçu et accepté le thé.</string>
     <string name="machine_units">Unités</string>
@@ -436,6 +436,7 @@
     </plurals>
     <string name="language_name_fr">français</string>
     <string name="language_name_en">anglais</string>
+    <string name="language_name_de">allemand</string>
     <string name="lang_code" translatable="true">fr</string>
     <string name="machine_language_differs_other">L’écran de la machine est dans une autre langue.</string>
     <string name="brew_stop_failed">L’arrêt n’a pas pu être envoyé : la machine est hors de portée.</string>

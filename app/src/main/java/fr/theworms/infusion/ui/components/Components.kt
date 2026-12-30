@@ -123,7 +123,7 @@ fun Tea.specLine(): String = specLine(temperature, waterMl, steepSeconds)
 
 /** « 250 ml » ou « 9,5 oz », dans les unités choisies et la langue affichée (celle du téléphone peut être une autre). */
 @Composable
-fun waterLabel(ml: Int): String = MachineLimits.waterLabel(ml, Infusion.metric, comma = displayedLanguage() == MachineLanguage.FR)
+fun waterLabel(ml: Int): String = MachineLimits.waterLabel(ml, Infusion.metric, comma = displayedLanguage() != MachineLanguage.EN)
 
 /** « 80 °C · 250 ml · 1:30 », dans les unités choisies. */
 @Composable

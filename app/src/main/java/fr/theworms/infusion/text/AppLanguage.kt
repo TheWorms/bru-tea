@@ -3,15 +3,12 @@ package fr.theworms.infusion.text
 import androidx.compose.ui.res.stringResource
 import fr.theworms.infusion.R
 import androidx.compose.runtime.Composable
-import android.app.LocaleManager
 import android.content.Context
-import android.os.LocaleList
 import fr.theworms.infusion.ble.MachineLanguage
 
 /**
- * Langue de l'app (français, ou anglais pour toute autre langue du téléphone), gardée par Android (LocaleManager, Android 13+) : aussi réglable
- * dans les réglages d'Android, Applis › Infusion › Langue. Le choix de l'onglet Machine la change en même
- * temps que l'écran de la machine.
+ * Langue de l'app : celle du téléphone (français, allemand, ou anglais pour toute autre langue), sans réglage dans l'app.
+ * Pour une autre langue que le téléphone : paramètres d'Android, Applications › Infusion › Langue (res/xml/locales_config.xml).
  */
 object AppLanguage {
     /**
@@ -19,11 +16,6 @@ object AppLanguage {
      * du téléphone), lue dans les ressources elles-mêmes : juste aussi avec un téléphone à plusieurs langues.
      */
     fun current(context: Context): MachineLanguage = MachineLanguage.ofTag(context.getString(R.string.lang_code)) ?: MachineLanguage.EN
-
-    /** Change la langue de l'app : Android recrée l'écran dans la nouvelle langue. */
-    fun set(context: Context, language: MachineLanguage) {
-        context.getSystemService(LocaleManager::class.java)?.applicationLocales = LocaleList.forLanguageTags(language.tag)
-    }
 }
 
 /** Langue dans laquelle l'écran est affiché (pour ce qui s'écrit selon la langue : décimales, notes enregistrées). */

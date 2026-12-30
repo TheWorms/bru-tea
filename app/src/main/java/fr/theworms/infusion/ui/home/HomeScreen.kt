@@ -109,6 +109,7 @@ import fr.theworms.infusion.ui.components.SectionTitle
 import fr.theworms.infusion.ui.components.TeaCard
 import fr.theworms.infusion.ui.theme.Infusion
 import fr.theworms.infusion.ui.theme.NavDisplay
+import fr.theworms.infusion.ui.uiClock
 
 @Composable
 fun HomeScreen(
@@ -130,8 +131,8 @@ fun HomeScreen(
     var confirmRepeat by remember { mutableStateOf(false) }
     // Infusion en cours : son thé (famille pour le dessin), l'heure, et ce que montre la machine.
     val brewTea by remember(brew?.teaId) { brew?.teaId?.let { container.database.teas().observe(it) } ?: flowOf(null) }.collectAsStateWithLifecycle(initialValue = null)
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(brew?.id, brew?.finished) { while (brew != null && !brew.finished) { now = System.currentTimeMillis(); delay(500) } }
+    var now by remember { mutableLongStateOf(uiClock()) }
+    LaunchedEffect(brew?.id, brew?.finished) { while (brew != null && !brew.finished) { now = uiClock(); delay(500) } }
     val vis = brew?.let { rememberBrewVisual(it, now) }
     // Thé prêt, fenêtre réduite : la vapeur monte une minute, puis l'accueil ne s'anime plus pour lui.
     var steamOver by remember(brew?.id) { mutableStateOf(false) }
@@ -144,8 +145,8 @@ fun HomeScreen(
     val offline = machine.connection == MachineState.Connection.OFFLINE
     // Minuteur réglé : retenu par l'app (thé, heure), ou seulement vu sur la machine (état 7, réglé ailleurs).
     val scheduled by container.machine.scheduled.collectAsStateWithLifecycle()
-    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(scheduled) { while (scheduled != null) { clock = System.currentTimeMillis(); delay(30_000) } }
+    var clock by remember { mutableLongStateOf(uiClock()) }
+    LaunchedEffect(scheduled) { while (scheduled != null) { clock = uiClock(); delay(30_000) } }
     val timer = scheduled?.takeIf { brew == null && !onMachine && clock < it.startAt }
     // Machine connectée mais en veille : elle n'affiche plus ce minuteur (annulé sur elle ?). On le dit, et les boutons reviennent.
     val timerGone by container.machine.timerGone.collectAsStateWithLifecycle()

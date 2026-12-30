@@ -77,7 +77,7 @@ object MachineLimits {
         val w = roundWater(ml)
         val lo = OUNCES[(w / 50 - 1).coerceIn(0, OUNCES.lastIndex)]
         val oz = if (w % 50 == 0) lo.toDouble() else (lo + OUNCES[(w / 50).coerceAtMost(OUNCES.lastIndex)]) / 2.0
-        // Virgule décimale en français, point en anglais (la langue de l'app).
+        // Virgule décimale en français et en allemand, point en anglais (la langue de l'app).
         return (if (oz % 1.0 == 0.0) oz.toInt().toString() else oz.toString().let { if (comma) it.replace('.', ',') else it }) + " oz"
     }
 

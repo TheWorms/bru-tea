@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/TheWorms/bru-tea/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/TheWorms/bru-tea?label=version&color=5b7a45"></a>
   <img alt="Android 13 ou plus" src="https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Français et anglais" src="https://img.shields.io/badge/langues-fran%C3%A7ais%20%7C%20anglais-8ca674">
+  <img alt="Français, anglais et allemand" src="https://img.shields.io/badge/langues-fran%C3%A7ais%20%7C%20anglais%20%7C%20allemand-8ca674">
   <a href="LICENSE"><img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-informational"></a>
 </p>
 
@@ -82,7 +82,7 @@ Android SDK (compileSdk 36) et JDK 17 à 21 :
 ./gradlew testDebugUnitTest      # tests JVM (Robolectric)
 ```
 
-`app/build/captures/` reçoit, après les tests, des captures des écrans principaux en français et en anglais.
+`app/build/captures/` reçoit, après les tests, des captures des écrans principaux en français, en anglais et en allemand.
 
 Une construction signée (`assembleRelease`) lit sa clé dans un fichier de propriétés hors du dépôt
 (`infusion.releaseSigning`) ; sans lui, l'APK de version n'est pas signée.

@@ -70,6 +70,11 @@ class CatalogTest {
         assertEquals("From the base.", entry(""""precaution": "$plant", "precaution_en": "From the base."""").cautionIn(MachineLanguage.EN))
         assertEquals("To review. Phrase nouvelle.", entry(""""a_revoir": "À revoir.", "a_revoir_en": "To review.", "precaution": "Phrase nouvelle."""").cautionIn(MachineLanguage.EN))
         assertNull(entry(""""precaution": """"").cautionIn(MachineLanguage.EN))
+        // En allemand : la traduction de l'app, sinon l'anglais de la base, sinon le français.
+        assertTrue(known.cautionIn(MachineLanguage.DE)!!.startsWith("Heilpflanze"))
+        assertEquals("New sentence.", entry(""""precaution": "Phrase nouvelle.", "precaution_en": "New sentence."""").cautionIn(MachineLanguage.DE))
+        assertEquals("Phrase nouvelle.", entry(""""precaution": "Phrase nouvelle."""").cautionIn(MachineLanguage.DE))
+        assertEquals("Aus der Datenbank.", entry(""""precaution": "$plant", "precaution_de": "Aus der Datenbank."""").cautionIn(MachineLanguage.DE))
         // Déjà dans les notes en français : pas répétée en anglais.
         assertEquals("$plant Le soir.\nDouce.", Catalog.mergeNotes("$plant Le soir.", known, language = MachineLanguage.EN))
     }
@@ -286,6 +291,22 @@ class CatalogTest {
         // Note d'un thé repris de la machine, dans les deux langues : remplacée par la fiche.
         assertEquals(Catalog.notesFor(assam, MachineLanguage.EN), Catalog.mergeNotes("From machine preset 3.", assam, language = MachineLanguage.EN))
         assertEquals(Catalog.notesFor(assam), Catalog.mergeNotes("Repris du préréglage 3 de la machine.", assam))
+    }
+
+    @Test fun `notes de la base en allemand, relues comme en français`() {
+        val e = Catalog.parse(sample).entries
+        val assam = e.first { it.id == "black-assam" }
+        assertEquals("3 g Tee für 250 ml. Liqueur sombre et maltée.", Catalog.notesFor(assam, MachineLanguage.DE))
+        val herbal = Catalog.splitNotes(Catalog.notesFor(e.first { it.id == "herbal-verveine" }, MachineLanguage.DE))
+        assertEquals(2.0, herbal.grams!!, 0.0)
+        assertEquals(300, herbal.gramsForMl)
+        assertTrue(herbal.caffeineFree)
+        assertFalse(herbal.text.startsWith("Koffeinfrei"))
+        assertEquals("2,5", Catalog.formatGramsLabel(2.5, MachineLanguage.DE))
+        assertEquals(2.5, Catalog.splitNotes("2,5 g Tee für 300 ml. Koffeinfrei.").grams!!, 0.0)
+        assertEquals(Catalog.notesFor(assam, MachineLanguage.DE), Catalog.mergeNotes("Aus Voreinstellung 3 der Maschine übernommen.", assam, language = MachineLanguage.DE))
+        // Un thé repris en français, puis une autre fiche reprise en allemand : la note automatique est remplacée.
+        assertEquals(Catalog.notesFor(assam, MachineLanguage.DE), Catalog.mergeNotes(Catalog.notesFor(assam), assam, Catalog.autoNotesOf(assam), MachineLanguage.DE))
     }
 
     @Test fun `un 401 ou un 403 de GitHub n'est qu'un code, sans parler de dépôt privé`() {

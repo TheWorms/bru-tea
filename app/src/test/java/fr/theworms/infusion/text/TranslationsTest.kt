@@ -7,7 +7,7 @@ import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Anglais (par défaut, pour tout téléphone qui n'est pas en français) et français : mêmes textes, mêmes arguments de format. */
+/** Anglais (par défaut, pour tout téléphone ni en français ni en allemand), français et allemand : mêmes textes, mêmes arguments. */
 class TranslationsTest {
     private val format = Regex("%(\\d+\\$)?[sd]")
 
@@ -39,5 +39,12 @@ class TranslationsTest {
         assertTrue(fr.size > 100)
         assertEquals("textes sans traduction ou en trop", fr.keys.sorted(), en.keys.sorted())
         fr.forEach { (name, args) -> assertEquals("arguments de $name", args, en[name]) }
+    }
+
+    @Test fun `chaque texte français a sa traduction allemande, avec les mêmes arguments`() {
+        val fr = read("values-fr")
+        val de = read("values-de")
+        assertEquals("textes sans traduction ou en trop", fr.keys.sorted(), de.keys.sorted())
+        fr.forEach { (name, args) -> assertEquals("arguments de $name", args, de[name]) }
     }
 }

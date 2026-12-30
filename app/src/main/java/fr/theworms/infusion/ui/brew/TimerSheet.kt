@@ -56,6 +56,8 @@ import fr.theworms.infusion.ble.TimerPlan
 import fr.theworms.infusion.domain.MachineLimits
 import fr.theworms.infusion.ui.components.specLine
 import fr.theworms.infusion.ui.theme.Infusion
+import fr.theworms.infusion.ui.uiClock
+import fr.theworms.infusion.ui.uiTime
 import kotlinx.coroutines.delay
 
 /** « 7:05 » : heure du minuteur (24 h, comme l'écran de la machine). */
@@ -101,8 +103,8 @@ fun TimerSheetContent(
     var hour by rememberSaveable { mutableIntStateOf(7) }
     var minute by rememberSaveable { mutableIntStateOf(0) }
     var quick by rememberSaveable { mutableStateOf("demain") }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(20_000); now = System.currentTimeMillis() } }
+    var now by remember { mutableLongStateOf(uiClock()) }
+    LaunchedEffect(Unit) { while (true) { delay(20_000); now = uiClock() } }
     val startAt = TimerPlan.startAt(now, hour, minute)
     val readyAt = startAt + TimerPlan.FILL_SERVE_MS + steepSeconds * 1000L
     val tomorrow = TimerPlan.isTomorrow(now, startAt)
@@ -126,7 +128,7 @@ fun TimerSheetContent(
                 Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                fun inMinutes(d: Int) { val t = java.time.LocalTime.now().plusMinutes(d.toLong()); set(t.hour, t.minute, d.toString()) }
+                fun inMinutes(d: Int) { val t = uiTime().plusMinutes(d.toLong()); set(t.hour, t.minute, d.toString()) }
                 QuickChip(stringResource(R.string.timer_in_30), quick == "30") { inMinutes(30) }
                 QuickChip(stringResource(R.string.timer_in_60), quick == "60") { inMinutes(60) }
                 // 7:00 encore à venir aujourd'hui : la machine partirait aujourd'hui (elle prend la prochaine 7:00), pas « demain ».

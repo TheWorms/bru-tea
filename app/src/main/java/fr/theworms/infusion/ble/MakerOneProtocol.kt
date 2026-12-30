@@ -279,12 +279,13 @@ data class BrewIdentity(val installId8: ByteArray, val name: String, val teaId: 
 }
 
 /**
- * Langues de l'app et de l'écran de la machine : `code` de la commande 44, `tag` (étiquette de langue d'Android),
- * `label` (nom dans sa propre langue, pour le sélecteur) et `nameRes` (nom traduit, pour l'écrire dans une phrase).
- * La machine connaît aussi l'allemand (2) et l'espagnol (3) : pas proposés.
+ * Langues de l'app et de l'écran de la machine : `code` de la commande 44, `tag` (étiquette de langue d'Android) et
+ * `nameRes` (nom traduit, pour l'écrire dans une phrase).
+ * La machine connaît aussi l'espagnol (3) : pas proposé.
  */
-enum class MachineLanguage(val code: Int, val tag: String, val label: String, @StringRes val nameRes: Int) {
-    FR(1, "fr", "Français", R.string.language_name_fr), EN(0, "en", "English", R.string.language_name_en);
+enum class MachineLanguage(val code: Int, val tag: String, @StringRes val nameRes: Int) {
+    FR(1, "fr", R.string.language_name_fr), EN(0, "en", R.string.language_name_en),
+    DE(2, "de", R.string.language_name_de);
 
     companion object {
         fun of(code: Int): MachineLanguage? = entries.firstOrNull { it.code == code }
