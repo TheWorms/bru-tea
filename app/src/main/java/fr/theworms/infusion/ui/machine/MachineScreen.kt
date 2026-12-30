@@ -57,6 +57,10 @@ import fr.theworms.infusion.ble.MachineLanguage
 import androidx.compose.ui.text.style.TextAlign
 import fr.theworms.infusion.ble.MachineState.Connection
 import fr.theworms.infusion.ble.MachineTexts
+import fr.theworms.infusion.ble.demo
+import fr.theworms.infusion.data.Backup
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -119,6 +123,8 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
     // Synchronisation, lecture des préréglages, langue ou unités : suivies par la machine, pas par l'écran. Après un
     // changement d'onglet ou une rotation, les boutons restent inactifs tant que l'envoi lancé avant tourne encore.
     val operation by machine.operation.collectAsStateWithLifecycle()
+    // Association en cours, son écran quitté : la démonstration se quitte toute seule si elle réussit.
+    val pairing by machine.pairingWith.collectAsStateWithLifecycle()
     val presetsBusy = busySpot == Spot.PRESETS || operation == MachineOp.SYNC || operation == MachineOp.READ
     val busy = busySpot != null || operation != null
     var picking by remember { mutableStateOf(false) }
@@ -164,7 +170,8 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
                         style = MaterialTheme.typography.titleMedium, color = c.ink,
                     )
                     Text(
-                        if (state.connection == Connection.NONE) stringResource(R.string.machine_pair_hint)
+                        if (state.demo) stringResource(R.string.demo_note)
+                        else if (state.connection == Connection.NONE) stringResource(R.string.machine_pair_hint)
                         else stringResource(R.string.machine_firmware, state.firmware ?: stringResource(R.string.machine_firmware_unknown)),
                         style = MaterialTheme.typography.bodySmall, color = c.muted,
                     )
@@ -175,6 +182,10 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when {
+                    state.demo -> {
+                        SmallAction(stringResource(R.string.machine_pair), filled = true, onClick = onPair)
+                        SmallAction(stringResource(R.string.demo_leave), filled = false, enabled = !busy && pairing == null) { run(Spot.STATUS) { machine.leaveDemo() } }
+                    }
                     !machine.hasPermissions() -> SmallAction(stringResource(R.string.machine_allow_bluetooth), filled = true, onClick = onRequestPermissions)
                     state.connection == Connection.NONE -> SmallAction(stringResource(R.string.machine_pair), filled = true, onClick = onPair)
                     state.connection == Connection.OFFLINE -> {
@@ -189,7 +200,7 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
             Feedback(busySpot == Spot.STATUS, info.at(Spot.STATUS))
         }
 
-        if (state.connection != Connection.NONE) {
+        if (state.connection != Connection.NONE && !state.demo) {
             Card {
                 NameField(
                     saved = state.name,
@@ -231,18 +242,21 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
                 stringResource(R.string.machine_sync_hint),
                 style = MaterialTheme.typography.bodySmall, color = c.muted,
             )
-            HorizontalDivider(color = c.line)
-            Text(stringResource(R.string.machine_read_title), style = MaterialTheme.typography.titleMedium, color = c.ink)
-            Text(
-                stringResource(R.string.machine_read_hint),
-                style = MaterialTheme.typography.bodySmall, color = c.muted,
-            )
-            SmallAction(stringResource(R.string.machine_read_action), filled = false, enabled = !busy && state.connected) {
-                busySpot = Spot.PRESETS
-                scope.launch {
-                    val r = container.appScope.async { machine.readMachinePresets() }.await()
-                    info = Info(Spot.PRESETS, r.message); unknownReply = r.unknownReply
-                    busySpot = null
+            // La machine de démonstration n'a pas de préréglages à elle.
+            if (!state.demo) {
+                HorizontalDivider(color = c.line)
+                Text(stringResource(R.string.machine_read_title), style = MaterialTheme.typography.titleMedium, color = c.ink)
+                Text(
+                    stringResource(R.string.machine_read_hint),
+                    style = MaterialTheme.typography.bodySmall, color = c.muted,
+                )
+                SmallAction(stringResource(R.string.machine_read_action), filled = false, enabled = !busy && state.connected) {
+                    busySpot = Spot.PRESETS
+                    scope.launch {
+                        val r = container.appScope.async { machine.readMachinePresets() }.await()
+                        info = Info(Spot.PRESETS, r.message); unknownReply = r.unknownReply
+                        busySpot = null
+                    }
                 }
             }
             Feedback(presetsBusy, info.at(Spot.PRESETS))
@@ -309,8 +323,8 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
             Feedback(busySpot == Spot.CLOCK, info.at(Spot.CLOCK))
         }
 
-        SectionTitle(stringResource(R.string.machine_section_care))
-        Card {
+        if (!state.demo) SectionTitle(stringResource(R.string.machine_section_care))
+        if (!state.demo) Card {
             // Firmware ancien : signalé en orange (la mise à jour se fait avec l'app BRU, jamais avec Infusion).
             if (state.firmwareOutdated) SettingRow(R.drawable.ic_download, stringResource(R.string.machine_firmware_title), stringResource(R.string.machine_firmware_old, state.firmware.orEmpty()), detailColor = c.heatInk)
             else SettingRow(R.drawable.ic_download, stringResource(R.string.machine_firmware_title), stringResource(R.string.machine_firmware_detail, state.firmware ?: stringResource(R.string.machine_version_unknown)))
@@ -466,6 +480,8 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
                 UpdateRow(it, container.appScope)
             }
         }
+        SectionTitle(stringResource(R.string.backup_title))
+        BackupCard(container.backup, container.appScope, canSave = all.isNotEmpty())
         Card {
             SettingRow(R.drawable.ic_leaf, stringResource(R.string.about_row), stringResource(R.string.about_row_detail)) {
                 Spacer(Modifier.width(10.dp))
@@ -481,6 +497,30 @@ fun MachineScreen(container: AppContainer, settings: AppSettings, onPair: () -> 
     }
 }
 
+
+/** Sauvegarder ses thés dans un fichier choisi avec Android, ou reprendre un tel fichier. */
+@Composable
+private fun BackupCard(backup: Backup, appScope: CoroutineScope, canSave: Boolean) {
+    val c = Infusion.colors
+    val status by backup.status.collectAsStateWithLifecycle()
+    // Dans le scope de l'app : une sauvegarde lancée va au bout même si l'écran est quitté.
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Backup.MIME)) { uri -> if (uri != null) appScope.launch { backup.saveTo(uri) } }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) appScope.launch { backup.restoreFrom(uri) } }
+    Card {
+        Text(stringResource(R.string.backup_detail), style = MaterialTheme.typography.bodySmall, color = c.muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Téléphone sans sélecteur de fichiers : rien ne s'ouvre, l'app ne tombe pas.
+            SmallAction(stringResource(R.string.backup_save), filled = true, enabled = canSave && !status.busy) { runCatching { save.launch(Backup.fileName()) } }
+            SmallAction(stringResource(R.string.backup_restore), filled = false, enabled = !status.busy) { runCatching { restore.launch(Backup.READABLE) } }
+        }
+        Text(stringResource(R.string.backup_restore_detail), style = MaterialTheme.typography.bodySmall, color = c.muted)
+        val message = if (status.busy) stringResource(R.string.backup_busy) else status.message?.asString()
+        if (message != null) Text(
+            message, style = MaterialTheme.typography.bodyMedium, color = if (status.failed) c.heatInk else c.ink,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+}
 
 @Composable
 private fun NameField(saved: String, enabled: Boolean, onRename: (String) -> Unit) {

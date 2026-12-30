@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -37,9 +39,9 @@ private const val ADDRESS = "AA:BB:CC:DD:EE:FF"
 private const val OTHER = "11:22:33:44:55:66"
 
 /** Une Maker One simulée : elle répond aux trames comme la vraie, et peut se taire ou refuser. */
-private class FakeMachine : MachineTransport {
-    override val link = MutableStateFlow<Link>(Link.Idle)
-    override val incoming = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
+internal class FakeMachine(bus: MachineBus = MachineBus()) : MachineTransport {
+    override val link = bus.link
+    override val incoming = bus.incoming
     override val bluetoothOn = MutableStateFlow(true)
     override val keyMissing = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
@@ -67,7 +69,8 @@ private class FakeMachine : MachineTransport {
 
     fun sent(code: Int) = written.filter { (it[2].toInt() and 0xFF) == code }
 
-    override fun hasPermissions() = true
+    var allowed = true
+    override fun hasPermissions() = allowed
     override fun isBluetoothOn() = bluetoothOn.value
     override fun isBonded(address: String) = true
     override fun scan(): Flow<FoundMachine> = emptyFlow()
@@ -80,7 +83,9 @@ private class FakeMachine : MachineTransport {
     }
 
     override fun disconnect() { link.value = Link.Idle }
-    override suspend fun subscribe(): WriteResult { delay(subscribeMs); return subscribed }
+    /** Coupée en attendant, elle répond aussitôt, comme la vraie liaison. */
+    override suspend fun subscribe(): WriteResult =
+        if (subscribeMs > 0 && withTimeoutOrNull(subscribeMs) { link.first { it !is Link.Ready } } != null) WriteResult.Failed else subscribed
 
     override suspend fun write(frame: ByteArray): WriteResult {
         if (link.value !is Link.Ready) return WriteResult.Failed
@@ -103,17 +108,19 @@ private class FakeMachine : MachineTransport {
 }
 
 /** Réglages en mémoire. */
-private class FakeSettings(timer: ScheduledBrew? = null) : MachineSettings {
+internal class FakeSettings(timer: ScheduledBrew? = null) : MachineSettings {
     override val settings = MutableStateFlow(AppSettings(machineAddress = ADDRESS, machineName = "Infusion", machineFirmware = "290626"))
     override val scheduledBrew = MutableStateFlow(timer)
     var full = false
     override suspend fun setScheduledBrew(value: ScheduledBrew?) { if (full) throw IOException("plein"); scheduledBrew.value = value }
-    override suspend fun setMachine(address: String, bleName: String) { settings.value = settings.value.copy(machineAddress = address, machineBleName = bleName) }
+    /** La machine associée ne s'enregistre plus (stockage plein). */
+    var stuck = false
+    override suspend fun setMachine(address: String, bleName: String) { if (stuck) throw IOException("plein"); settings.value = settings.value.copy(machineAddress = address, machineBleName = bleName) }
     override suspend fun setMachineBleName(name: String) {}
     override suspend fun setMachineName(name: String) {}
     override suspend fun setMachineFirmware(value: String) {}
     override suspend fun setMetric(value: Boolean) {}
-    override suspend fun setLastBrew(teaId: Long) {}
+    override suspend fun setLastBrew(teaId: Long) { settings.value = settings.value.copy(lastTeaId = teaId) }
     override suspend fun installId() = "essai"
 }
 

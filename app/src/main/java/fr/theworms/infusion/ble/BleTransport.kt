@@ -83,6 +83,8 @@ interface MachineTransport {
     fun disconnect()
     suspend fun subscribe(): WriteResult
     suspend fun write(frame: ByteArray): WriteResult
+    /** Machine quittée pour de bon : seule celle de démonstration a quelque chose à effacer. */
+    fun forget(address: String) {}
 }
 
 /**
@@ -93,14 +95,14 @@ interface MachineTransport {
  * protégé (une pile Bluetooth qui tombe ou une permission retirée lèvent des exceptions : on rend Failed).
  */
 @SuppressLint("MissingPermission") // hasPermissions() est vérifié avant chaque appel
-class BleTransport(private val context: Context) : MachineTransport {
+class BleTransport(private val context: Context, bus: MachineBus = MachineBus()) : MachineTransport {
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val adapter get() = manager?.adapter
 
-    private val _link = MutableStateFlow<Link>(Link.Idle)
+    private val _link = bus.link
     override val link: StateFlow<Link> = _link.asStateFlow()
 
-    private val _incoming = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
+    private val _incoming = bus.incoming
     override val incoming: SharedFlow<ByteArray> = _incoming.asSharedFlow()
 
     private val _keyMissing = MutableSharedFlow<String>(extraBufferCapacity = 4)

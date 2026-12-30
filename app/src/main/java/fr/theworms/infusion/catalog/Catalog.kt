@@ -36,6 +36,8 @@ data class CatalogEntry(
     val caffeineFree: Boolean,
     /** Plante à usage médicinal, ou recette à revoir (« renvoyer au paquet »). */
     val caution: String?,
+    /** La même en anglais ; null quand elle n'existe qu'en français : c'est celle-ci qui est montrée, jamais rien. */
+    val cautionEn: String?,
     /** Thé qui ne se prépare pas à la machine (matcha fouetté, infusion à froid) : raison, sinon null. */
     val unsuitable: UiText?,
     /** Vrai si une valeur a dû être corrigée pour la machine. */
@@ -43,6 +45,12 @@ data class CatalogEntry(
 ) {
     /** Nom et autres noms normalisés une seule fois (recherche et suggestions à chaque lettre tapée). */
     val searchKeys: List<String> = (listOf(name) + aliases).map(::normalizeForSearch).filter { it.isNotEmpty() }
+
+    /** Mise en garde dans la langue de l'app. */
+    fun cautionIn(language: MachineLanguage): String? = if (language == MachineLanguage.EN) cautionEn ?: caution else caution
+
+    /** Dans toutes les langues : un thé enregistré garde celle du jour où sa fiche a été reprise. */
+    val cautions: List<String> get() = listOfNotNull(caution, cautionEn).distinct()
 }
 
 object Catalog {
@@ -96,7 +104,10 @@ object Catalog {
         val steep = MachineLimits.roundSteep(rawSteep)
         // Dose : the_g × volume ÷ eau_ml (FORMAT.md), arrondie à 0,5 g.
         val grams = o.num("the_g")?.let { g -> scaleDose(g, rawWater, water) }
-        val caution = listOfNotNull(o.str("a_revoir"), o.str("precaution")).joinToString(" ").ifBlank { null }
+        val warnings = listOf("a_revoir", "precaution").mapNotNull { key -> o.str(key)?.takeIf { it.isNotBlank() }?.let { fr -> fr to (o.str("${key}_en")?.ifBlank { null } ?: Cautions.english(fr)) } }
+        val caution = warnings.joinToString(" ") { it.first }.ifBlank { null }
+        // Une partie sans traduction reste en français : une mise en garde ne se tait pas.
+        val cautionEn = if (warnings.any { it.second != null }) warnings.joinToString(" ") { it.second ?: it.first } else null
         return CatalogEntry(
             id = id,
             name = name.take(NAME_MAX),
@@ -111,6 +122,7 @@ object Catalog {
             description = o.str("notes")?.trim().orEmpty().take(NOTES_MAX),
             caffeineFree = o.str("theine") == "non",
             caution = caution?.take(NOTES_MAX),
+            cautionEn = cautionEn?.take(NOTES_MAX),
             unsuitable = unsuitable,
             adjusted = unsuitable == null && (temp != rawTemp || water != rawWater || steep != rawSteep),
         )
@@ -128,7 +140,7 @@ object Catalog {
 
     /**
      * Notes de départ d'un thé repris de la base, dans la langue de l'app : dose, théine, mise en garde, puis
-     * le descriptif (la base n'existe qu'en français). Elles sont enregistrées telles quelles avec le thé :
+     * le descriptif (il n'existe qu'en français dans la base). Elles sont enregistrées telles quelles avec le thé :
      * leurs deux premières phrases suivent un modèle fixe par langue, que [splitNotes] sait relire.
      */
     fun notesFor(e: CatalogEntry, language: MachineLanguage = MachineLanguage.FR): String = listOfNotNull(
@@ -137,9 +149,21 @@ object Catalog {
             else "${formatGramsLabel(g, language)} g de thé pour ${e.waterMl} ml."
         },
         if (e.caffeineFree) CAFFEINE_FREE.getValue(language) else null,
-        e.caution,
+        e.cautionIn(language),
         e.description.ifBlank { null },
     ).joinToString(" ").take(NOTES_MAX)
+
+    /**
+     * Toutes les notes de départ qu'une fiche a pu donner : dans chaque langue, et avec la mise en garde en français
+     * au milieu des notes en anglais, comme avant la 0.1.27.
+     */
+    fun autoNotesOf(e: CatalogEntry): Set<String> = MachineLanguage.entries.flatMap { listOf(notesFor(e, it), notesFor(e.copy(cautionEn = null), it)) }.toSet()
+
+    /** Notes à montrer : la mise en garde de la fiche dans la langue de l'app, même enregistrée dans l'autre. */
+    fun notesIn(notes: String, e: CatalogEntry?, language: MachineLanguage): String {
+        val shown = e?.cautionIn(language) ?: return notes
+        return e.cautions.fold(notes) { t, known -> t.replace(known, shown) }
+    }
 
     private val CAFFEINE_FREE = mapOf(MachineLanguage.FR to "Sans théine.", MachineLanguage.EN to "Caffeine-free.")
     private val DOSE = Regex("^(\\d+(?:[.,]\\d+)?) g (?:de thé pour|of tea for) (\\d+) ml\\.")
@@ -189,7 +213,10 @@ object Catalog {
         return when {
             c.isEmpty() || IMPORT_NOTE_PREFIXES.any { c.startsWith(it) } || c in replaceable -> notesFor(entry, language)
             // La mise en garde d'abord : c'est elle qui ne doit pas être coupée.
-            else -> (listOf(c) + listOfNotNull(entry.caution, entry.description).filter { it.isNotBlank() && !c.contains(it) }).joinToString("\n").take(NOTES_MAX)
+            else -> {
+                val caution = entry.cautionIn(language)?.takeIf { entry.cautions.none { known -> known in c } }
+                (listOf(c) + listOfNotNull(caution, entry.description).filter { it.isNotBlank() && !c.contains(it) }).joinToString("\n").take(NOTES_MAX)
+            }
         }
     }
 

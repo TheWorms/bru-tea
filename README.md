@@ -35,6 +35,9 @@ téléphone et suis-le jusqu'à la tasse, programme-le pour plus tard, garde ta 
 - **La machine** : jusqu'à 10 thés envoyés sur elle, sa langue, ses unités, son heure. [→ Onglet Machine](https://github.com/TheWorms/bru-tea/wiki/Onglet-Machine)
 - **Ses demandes** (eau, couvercle, tasse…) montrées tout de suite, avec bip et vibration.
   [→ Demandes de la machine](https://github.com/TheWorms/bru-tea/wiki/Demandes-de-la-machine)
+- **Sans machine** : une machine simulée pour découvrir l'app. [→ Associer la machine](https://github.com/TheWorms/bru-tea/wiki/Associer-la-machine)
+- **Sauvegarde** de tes thés dans un fichier, **widget** et raccourcis pour refaire le dernier thé.
+  [→ Onglet Machine](https://github.com/TheWorms/bru-tea/wiki/Onglet-Machine)
 
 [Toutes les fonctionnalités](https://github.com/TheWorms/bru-tea/wiki/Fonctionnalit%C3%A9s) · [Journal des versions](https://github.com/TheWorms/bru-tea/wiki/Journal-des-versions)
 

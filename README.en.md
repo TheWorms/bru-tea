@@ -34,6 +34,9 @@ version; the app also runs in English.)
 - **My teas**: your list, with the sheets and photos of a public database of several hundred teas. [→ My teas](https://github.com/TheWorms/bru-tea/wiki/My-teas)
 - **The machine**: up to 10 teas sent to it, its language, units and clock. [→ Machine tab](https://github.com/TheWorms/bru-tea/wiki/Machine-tab)
 - **Its requests** (water, lid, cup…) shown at once, with a beep and vibration. [→ Machine requests](https://github.com/TheWorms/bru-tea/wiki/Machine-requests)
+- **No machine?** A simulated one lets you explore the app. [→ Pairing the machine](https://github.com/TheWorms/bru-tea/wiki/Pairing-the-machine)
+- **Backup** of your teas in a file, a **widget** and shortcuts to brew the last tea again.
+  [→ Machine tab](https://github.com/TheWorms/bru-tea/wiki/Machine-tab)
 
 [All the features](https://github.com/TheWorms/bru-tea/wiki/Features) · [Changelog](https://github.com/TheWorms/bru-tea/wiki/Changelog)
 

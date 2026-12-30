@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ic_sliders, dans le cadre d'une icône adaptative (108 dp dont 72 visibles). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="1.7" android:scaleY="1.7" android:translateX="33.6" android:translateY="33.6">
+        <path
+            android:pathData="M4,6h9M17,6h3M4,12h3M11,12h9M4,18h11M19,18h1M13,6a2,2 0,1 0,4 0a2,2 0,1 0,-4 0M7,12a2,2 0,1 0,4 0a2,2 0,1 0,-4 0M15,18a2,2 0,1 0,4 0a2,2 0,1 0,-4 0"
+            android:strokeWidth="1.9"
+            android:strokeColor="#F3F6F1"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

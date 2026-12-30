@@ -2,4 +2,8 @@
 <resources>
     <color name="fond">#F6F7F4</color>
     <color name="ardoise">#192F33</color>
+    <!-- Widget (fond ardoise, comme le bloc de la machine). -->
+    <color name="widget_ink">#F3F6F1</color>
+    <color name="widget_muted">#B9C6C3</color>
+    <color name="widget_accent">#8CA674</color>
 </resources>

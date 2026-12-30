@@ -86,7 +86,7 @@ class PetitEcranTest {
 
     @Config(qualifiers = "fr-w360dp-h640dp-xxhdpi", sdk = [35])
     @Test fun `à propos, confidentialité, licences lisibles et crédits`() {
-        val e = CatalogEntry("a", "Achillée", emptyList(), TeaType.HERBAL, "", 100, 250, 300, null, "p.webp", "Untel, CC BY-SA 3.0", "", false, null, null, false)
+        val e = CatalogEntry("a", "Achillée", emptyList(), TeaType.HERBAL, "", 100, 250, 300, null, "p.webp", "Untel, CC BY-SA 3.0", "", false, caution = null, cautionEn = null, unsuitable = null, adjusted = false)
         show { AboutContent(listOf(e), ownUpdates = false, onBack = {}) }
         compose.onNodeWithText(s(R.string.about_unofficial)).assertIsDisplayed()
         listOf("Apache-2.0.txt" to "Apache License", "Outfit-OFL.txt" to "SIL OPEN FONT LICENSE", "Manrope-OFL.txt" to "SIL OPEN FONT LICENSE")

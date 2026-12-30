@@ -553,4 +553,51 @@
     <string name="about_photo_item">%1$s: %2$s</string>
     <string name="about_licences_title">Software and fonts</string>
     <string name="about_licences">AndroidX, Jetpack Compose, Room, DataStore, OkHttp, Okio, Kotlin, kotlinx.coroutines and kotlinx.serialization: Apache 2.0 licence. Outfit and Manrope fonts: SIL Open Font Licence 1.1.</string>
+    <!-- Démonstration sans machine -->
+    <string name="demo_name">Demo</string>
+    <string name="demo_try">Try without a machine</string>
+    <string name="demo_try_detail">No machine at hand? A simulated one shows you the app: countdown, timer, requests for water or a cup.</string>
+    <string name="demo_note">Simulated machine: nothing is controlled, a brew takes 20 seconds.</string>
+    <string name="demo_leave">Leave the demo</string>
+    <!-- Sauvegarde -->
+    <string name="backup_title">Backup</string>
+    <string name="backup_detail">Your teas with their photos and your options, in a file you keep wherever you like. Without it, uninstalling the app erases everything.</string>
+    <string name="backup_restore_detail">Restoring adds the teas in the file to your list. Those already there do not change.</string>
+    <string name="backup_save">Back up</string>
+    <string name="backup_restore">Restore</string>
+    <string name="backup_busy">One moment…</string>
+    <string name="backup_save_failed">Backup failed: the file cannot be written. Check the free space or choose another place.</string>
+    <string name="backup_read_failed">Restore failed: the file cannot be read. Nothing was added.</string>
+    <string name="backup_not_one">This file is not an Infusion backup, or it is damaged. Nothing was added.</string>
+    <string name="backup_too_recent">This backup comes from a newer version of Infusion. Update the app, then try again.</string>
+    <string name="backup_nothing">There are no teas in this backup.</string>
+    <string name="backup_all_there">All the teas in this backup are already in your list.</string>
+    <plurals name="backup_saved">
+        <item quantity="one">%d tea backed up.</item>
+        <item quantity="other">%d teas backed up.</item>
+    </plurals>
+    <plurals name="backup_added">
+        <item quantity="one">%d tea restored.</item>
+        <item quantity="other">%d teas restored.</item>
+    </plurals>
+    <plurals name="backup_already">
+        <item quantity="one">%d was already in your list.</item>
+        <item quantity="other">%d were already in your list.</item>
+    </plurals>
+    <!-- Widget et raccourcis de l’icône -->
+    <string name="widget_label">Last tea</string>
+    <string name="widget_description">Brew the last tea again, follow the countdown and the timer.</string>
+    <string name="widget_last">Last tea</string>
+    <string name="widget_ready">Tea ready</string>
+    <string name="widget_brewing">Brewing now</string>
+    <string name="widget_stopped">Brew stopped</string>
+    <string name="widget_still_brewing">Still brewing</string>
+    <string name="widget_stop_sent">Stop requested</string>
+    <string name="widget_timer">Timer</string>
+    <string name="widget_timer_at">Starts at %1$s</string>
+    <string name="widget_empty">Your last tea will show here</string>
+    <string name="widget_preview_tea" translatable="false">Sencha</string>
+    <string name="widget_preview_detail" translatable="false">80 °C · 250 ml · 1:30</string>
+    <string name="shortcut_repeat">Brew “%1$s” again</string>
+    <string name="shortcut_manual">Brew by hand</string>
 </resources>

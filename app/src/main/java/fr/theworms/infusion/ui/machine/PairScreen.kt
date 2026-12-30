@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import fr.theworms.infusion.AppContainer
 import fr.theworms.infusion.R
 import fr.theworms.infusion.ble.FoundMachine
+import fr.theworms.infusion.ble.MachineState
 import fr.theworms.infusion.ui.components.infusionCard
 import fr.theworms.infusion.ui.theme.Infusion
 import kotlinx.coroutines.Job
@@ -167,6 +168,18 @@ fun PairScreen(container: AppContainer, permissionTick: Int, onRequestPermission
                 }
             }
             (if (failed) failure else state.problem)?.let { Text(it.asString(), style = MaterialTheme.typography.bodyMedium, color = c.heatInk) }
+            // Aucune machine associée : l'app se découvre aussi avec une machine simulée.
+            if (state.connection == MachineState.Connection.NONE && pairing == null) {
+                Column(Modifier.fillMaxWidth().infusionCard(RoundedCornerShape(16.dp)).background(c.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.demo_try_detail), style = MaterialTheme.typography.bodyMedium, color = c.muted)
+                    Action(stringResource(R.string.demo_try)) {
+                        val scan = scanJob
+                        failed = false
+                        machine.startDemo { scan?.cancelAndJoin() }
+                        asked = true
+                    }
+                }
+            }
         }
     }
 }

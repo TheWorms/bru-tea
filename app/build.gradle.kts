@@ -29,8 +29,8 @@ android {
         minSdk = 33
         targetSdk = 36
         // Bump CONJOINT : versionName ET versionCode. Le numéro est commun à l'APK de GitHub et au paquet Google Play.
-        versionCode = 27
-        versionName = "0.1.26"
+        versionCode = 28
+        versionName = "0.1.27"
 
         // Vrai dans la seule variante « play » : les mises à jour viennent du Play Store, jamais de GitHub (règle de Google).
         buildConfigField("boolean", "PLAY_STORE", "false")

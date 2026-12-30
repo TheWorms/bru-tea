@@ -221,7 +221,7 @@ fun TeaEditScreen(
         type = found.type; origin = found.origin; temperature = found.temperature; water = found.waterMl; steep = found.steepSeconds
         // Notes automatiques (thé repris de la machine, fiche reprise avant) remplacées ; notes écrites à la main gardées.
         val previous = catalogId?.let { container.catalog.entry(it) }
-        val replaceable = setOfNotNull(autoNotes) + (previous?.let { e -> MachineLanguage.entries.map { Catalog.notesFor(e, it) } } ?: emptyList())
+        val replaceable = setOfNotNull(autoNotes) + (previous?.let(Catalog::autoNotesOf) ?: emptySet())
         notes = Catalog.mergeNotes(notes, found, replaceable, language)
         autoNotes = Catalog.notesFor(found, language)
         catalogId = found.id

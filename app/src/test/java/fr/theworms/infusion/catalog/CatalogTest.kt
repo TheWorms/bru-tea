@@ -57,6 +57,38 @@ class CatalogTest {
         assertNull(p.entries.first { it.id == "evasion" }.photo)
     }
 
+    @Test fun `mise en garde dans la langue de l'app, jamais tue`() {
+        fun entry(extra: String) = Catalog.parse("""[{"id": "x", "nom": "X", "famille": "herbal", "eau_ml": 250, "temperature_c": 95, "duree_s": 240, "notes": "Douce.", $extra}]""").entries.single()
+        // Phrase de la base que l'app sait traduire.
+        val plant = "Plante à usage médicinal : demander l'avis d'un médecin ou d'un pharmacien en cas de grossesse, d'allaitement, de traitement en cours, ou avant d'en donner à un enfant."
+        val known = entry(""""precaution": "$plant"""")
+        assertEquals(plant, known.cautionIn(MachineLanguage.FR))
+        assertTrue(known.cautionIn(MachineLanguage.EN)!!.startsWith("Medicinal plant"))
+        assertTrue(Catalog.notesFor(known, MachineLanguage.EN).startsWith("Medicinal plant"))
+        // Phrase inconnue : le français, plutôt que rien ; la traduction de la base passe avant celle de l'app.
+        assertEquals("Phrase nouvelle.", entry(""""precaution": "Phrase nouvelle."""").cautionIn(MachineLanguage.EN))
+        assertEquals("From the base.", entry(""""precaution": "$plant", "precaution_en": "From the base."""").cautionIn(MachineLanguage.EN))
+        assertEquals("To review. Phrase nouvelle.", entry(""""a_revoir": "À revoir.", "a_revoir_en": "To review.", "precaution": "Phrase nouvelle."""").cautionIn(MachineLanguage.EN))
+        assertNull(entry(""""precaution": """"").cautionIn(MachineLanguage.EN))
+        // Déjà dans les notes en français : pas répétée en anglais.
+        assertEquals("$plant Le soir.\nDouce.", Catalog.mergeNotes("$plant Le soir.", known, language = MachineLanguage.EN))
+    }
+
+    @Test fun `notes d'avant la 0_1_27 - reconnues, et montrées dans la langue de l'app`() {
+        fun entry(id: String, extra: String) = Catalog.parse("""[{"id": "$id", "nom": "$id", "famille": "herbal", "eau_ml": 250, "the_g": 3.5, "temperature_c": 95, "duree_s": 240, "notes": "Douce $id."$extra}]""").entries.single()
+        val plant = "Plante à usage médicinal : demander l'avis d'un médecin ou d'un pharmacien en cas de grossesse, d'allaitement, de traitement en cours, ou avant d'en donner à un enfant."
+        val sage = entry("sauge", """, "precaution": "$plant"""")
+        val rooibos = entry("rooibos", "")
+        // App en anglais avant la 0.1.27 : dose en anglais, mise en garde en français.
+        val old = "3.5 g of tea for 250 ml. $plant Douce sauge."
+        assertEquals("3.5 g of tea for 250 ml. Douce rooibos.", Catalog.mergeNotes(old, rooibos, Catalog.autoNotesOf(sage), MachineLanguage.EN))
+        val english = Catalog.notesIn(old, sage, MachineLanguage.EN)
+        assertTrue(english, "Medicinal plant" in english && plant !in english && english.endsWith("Douce sauge."))
+        assertEquals(old, Catalog.notesIn(english, sage, MachineLanguage.FR))
+        assertEquals("Le soir.", Catalog.notesIn("Le soir.", sage, MachineLanguage.EN))
+        assertEquals(old, Catalog.notesIn(old, null, MachineLanguage.EN))
+    }
+
     @Test fun `matcha et infusion à froid sont signalés`() {
         val e = Catalog.parse(sample).entries
         assertNotNull(e.first { it.id == "matcha-usucha" }.unsuitable)

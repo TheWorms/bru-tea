@@ -1,6 +1,6 @@
 # Règles de confidentialité d'Infusion
 
-_En vigueur le 29 décembre 2026. [English version](privacy.md)_
+_En vigueur le 30 décembre 2026. [English version](privacy.md)_
 
 Infusion est une app Android indépendante et non officielle, publiée par TheWorms, pour la machine à thé BRU Maker One.
 Ces règles valent pour toutes ses versions, sur Google Play (`fr.theworms.infusion`) comme sur GitHub.
@@ -21,9 +21,14 @@ rapport de plantage. Rien n'est envoyé à TheWorms, rien n'est vendu ni partag�
 Tout cela est dans l'espace privé de l'app, protégé par Android, et n'est pas inclus dans les sauvegardes en ligne du
 téléphone. Android peut le recopier si tu transfères directement tes applis vers un nouveau téléphone.
 
+**Sauvegarde** : si tu touches « Sauvegarder », l'app écrit un fichier là où tu le choisis, avec tes thés, tes notes, leurs
+photos et tes options, mais ni le nom, ni l'adresse, ni la version de ta machine. Ce fichier n'est pas chiffré, et c'est toi
+qui décides où il va : rangé dans un espace en ligne, il suit les règles de ce service. L'app ne l'envoie nulle part.
+Supprimer Infusion ne l'efface pas.
+
 **Effacer** : supprime un thé dans l'app, ou désinstalle Infusion pour tout effacer. Les thés déjà envoyés sur la machine y
-restent ; ils se gèrent dans l'onglet Machine avant de désinstaller. Il n'y a pas d'autre copie, donc rien à demander à
-l'éditeur.
+restent ; ils se gèrent dans l'onglet Machine avant de désinstaller. Hors tes propres sauvegardes, il n'y a pas d'autre copie,
+donc rien à demander à l'éditeur.
 
 ## Bluetooth
 
@@ -55,7 +60,7 @@ n'y ajoute rien sur toi : ni ta liste, ni tes notes, ni tes photos. Les échange
 - **Vibration** : signaler une demande de la machine ou une infusion qui échoue, réglable dans l'onglet Machine ;
 - **Installer des mises à jour** : version de GitHub seulement.
 
-Tes photos passent par le sélecteur d'Android : l'app ne voit que celle que tu choisis.
+Tes photos et tes sauvegardes passent par le sélecteur d'Android : l'app ne voit que le fichier que tu choisis.
 
 ## Enfants
 

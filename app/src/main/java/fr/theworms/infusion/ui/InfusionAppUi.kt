@@ -29,6 +29,8 @@ import android.provider.Settings
 import android.content.Intent
 import fr.theworms.infusion.text.asString
 import fr.theworms.infusion.text.UiText
+import fr.theworms.infusion.text.displayedLanguage
+import fr.theworms.infusion.catalog.Catalog
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
@@ -102,6 +104,11 @@ import fr.theworms.infusion.R
 import fr.theworms.infusion.data.AppSettings
 import fr.theworms.infusion.ui.brew.ManualBrewScreen
 import fr.theworms.infusion.ui.home.HomeScreen
+import fr.theworms.infusion.ui.home.RepeatDialog
+import fr.theworms.infusion.ble.demo
+import fr.theworms.infusion.data.Tea
+import fr.theworms.infusion.launcher.LaunchAsk
+import kotlinx.coroutines.flow.first
 import fr.theworms.infusion.ui.machine.MachineScreen
 import fr.theworms.infusion.ui.teas.TeasScreen
 import fr.theworms.infusion.ui.theme.Infusion
@@ -128,7 +135,9 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
     val currentTab = Tab.entries.firstOrNull { it.route == route }
     val tab = currentTab ?: Tab.HOME
     val machine by container.machine.state.collectAsStateWithLifecycle()
-    val bluetoothOn by container.machine.bluetoothOn.collectAsStateWithLifecycle()
+    val phoneBluetooth by container.machine.bluetoothOn.collectAsStateWithLifecycle()
+    // La démonstration se passe du Bluetooth : coupé, il n'y a rien à en dire.
+    val bluetoothOn = phoneBluetooth || machine.demo
     val brew by container.machine.brew.collectAsStateWithLifecycle()
     // « Réduire » : la fenêtre de cette infusion (par son identifiant) laisse place à l'accueil, qui la montre en bandeau.
     var minimizedBrew by rememberSaveable { mutableLongStateOf(0L) }
@@ -138,6 +147,12 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
     // Une infusion réduite qui échoue ou est arrêtée rouvre sa fenêtre : l'erreur, « Réessayer », « Fermer ».
     LaunchedEffect(brew?.id, brew?.problem) { val b = brew; if (b != null && b.problem != null && b.id == minimizedBrew) minimizedBrew = 0L }
     val brewTea by remember(brew?.teaId) { brew?.teaId?.let { container.database.teas().observe(it) } ?: flowOf(null) }.collectAsStateWithLifecycle(initialValue = null)
+    // Lignes de la fiche pendant l'attente : la mise en garde dans la langue de l'app, comme sur la page du thé.
+    val language = displayedLanguage()
+    val catalogStatus by container.catalog.status.collectAsStateWithLifecycle()
+    val shownTea = remember(brewTea, language, catalogStatus.count, catalogStatus.version) {
+        brewTea?.let { t -> t.copy(notes = Catalog.notesIn(t.notes, t.catalogId?.let(container.catalog::entry), language)) }
+    }
     var permissionTick by remember { mutableIntStateOf(0) }
     val activity = LocalActivity.current
     var permissionAskedAt by remember { mutableLongStateOf(0L) }
@@ -194,7 +209,8 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
                 else -> return@start
             }
         }
-        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        // Pas en démonstration : elle ne demande aucune autorisation, et l'app reste ouverte devant elle.
+        if (!machine.demo && ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         container.appScope.launch {
@@ -251,6 +267,7 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
                 onClick = {
                     nav.currentBackStackEntry.go {
                         when {
+                            machine.demo -> goTab(Tab.MACHINE)
                             !container.machine.hasPermissions() -> requestPermissions()
                             machine.connection == MachineState.Connection.NONE -> nav.navigate("associer") { launchSingleTop = true }
                             machine.connection == MachineState.Connection.OFFLINE -> container.appScope.launch { container.machine.ensureConnected(userInitiated = true) }
@@ -329,8 +346,43 @@ fun InfusionAppUi(container: AppContainer, settings: AppSettings) {
             onRetry = { brewError = container.appScope.async { container.machine.retryBrew() }.await() },
             onEdit = { id -> container.machine.closeBrew(); brewError = null; nav.navigate("edition/$id") },
             onClose = { container.machine.closeBrew(); brewError = null },
-            tea = brewTea, onMinimize = { minimizedBrew = session.id; goHome() },
+            tea = shownTea, onMinimize = { minimizedBrew = session.id; goHome() },
         )
+    }
+    // Raccourci de l'icône ou widget. « Refaire » passe par la même confirmation que sur l'accueil ; rien ne part sans elle.
+    val ask by container.launchAsk.collectAsStateWithLifecycle()
+    var repeatTea by remember { mutableStateOf<Tea?>(null) }
+    LaunchedEffect(ask) {
+        when (ask ?: return@LaunchedEffect) {
+            LaunchAsk.REPEAT -> {
+                val saved = container.settings.settings.first()
+                val running = container.machine.brew.value?.takeIf { !it.finished }
+                when {
+                    // Une infusion est en cours : c'est elle qu'on montre.
+                    running != null -> minimizedBrew = 0L
+                    saved.machineAddress.isBlank() -> goHome()
+                    else -> repeatTea = container.database.teas().get(saved.lastTeaId)
+                }
+            }
+            LaunchAsk.MANUAL -> {
+                val here = nav.currentDestination?.route.orEmpty()
+                // Une saisie en cours reste affichée, elle serait perdue.
+                if (!here.startsWith("edition/")) {
+                    // Fiche d'un thé : fermée d'abord, sinon l'onglet « Accueil » la rouvrirait (voir goHome).
+                    if (Tab.entries.none { it.route == here }) nav.popBackStack(Tab.HOME.route, inclusive = false)
+                    goTab(Tab.BREW)
+                }
+            }
+        }
+        container.launchAsk.value = null
+    }
+    repeatTea?.let { tea ->
+        RepeatDialog(tea, onDismiss = { repeatTea = null }, onConfirm = {
+            repeatTea = null
+            // Fenêtre d'une infusion finie encore ouverte : elle laisse place à la nouvelle.
+            if (container.machine.brew.value?.finished == true) { container.machine.closeBrew(); brewError = null }
+            startBrew { container.machine.brew(tea) }
+        })
     }
     // Minuteur réglé : retour à l'accueil, qui le montre (thé, heure de départ, temps restant).
     LaunchedEffect(timerOutcome) { if (timerOutcome == MachineController.TimerOutcome.Set) { container.machine.timerOutcomeSeen(); goHome() } }

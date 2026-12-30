@@ -107,8 +107,9 @@ fun TeaPageScreen(
     // fois dans le texte.
     val catalogStatus by container.catalog.status.collectAsStateWithLifecycle()
     val credit = remember(t.photoPath, t.photoSource, t.catalogId, catalogStatus.count, catalogStatus.version) { storedPhotoCredit(t, container.catalog) }
-    val caution = remember(t.catalogId, catalogStatus.count, catalogStatus.version) { t.catalogId?.let { container.catalog.entry(it) }?.caution }
-    val about = remember(parts.text, caution) { Catalog.withoutCaution(parts.text, caution) }
+    val entry = remember(t.catalogId, catalogStatus.count, catalogStatus.version) { t.catalogId?.let { container.catalog.entry(it) } }
+    val caution = entry?.cautionIn(displayedLanguage())
+    val about = remember(parts.text, entry) { entry?.cautions.orEmpty().fold(parts.text) { text, known -> Catalog.withoutCaution(text, known) } }
     val scroll = rememberScrollState()
     var photoPx by remember { mutableIntStateOf(0) }
     // La photo se fond dans la page à partir de sa moitié.

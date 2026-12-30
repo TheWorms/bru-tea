@@ -1,5 +1,16 @@
 # Journal des versions
 
+## 0.1.27
+- Essayer sans machine : sur l'accueil et sur l'écran d'association, une machine simulée montre l'app (infusion de
+  20 secondes, minuteur, demandes d'eau et de tasse, synchronisation). Ni Bluetooth ni autorisation ; rien n'est piloté.
+  Associer une vraie machine, ou « Quitter la démonstration », n'en laisse rien.
+- Sauvegarde (onglet Machine) : tes thés, leurs photos et tes options dans un fichier à ranger où tu veux, et « Reprendre »
+  sur un autre téléphone ou après une réinstallation. La reprise ajoute les thés absents, sans rien changer aux autres.
+- Widget « Dernier thé » : « Refaire », le décompte pendant l'infusion, ce que la machine demande, l'heure du minuteur.
+- Appui long sur l'icône : refaire le dernier thé (avec la confirmation habituelle), infuser à la main.
+- App en anglais : les mises en garde de la base de thés sont en anglais.
+- La recherche de mise à jour se fait quand l'app s'ouvre, jamais quand Android la réveille en arrière-plan.
+
 ## 0.1.26
 - Minuteur :
   - l'app ne dit plus « annulé » ou « réglé » sans l'avoir relu sur la machine ; sans réponse, ou sur un autre écran, elle

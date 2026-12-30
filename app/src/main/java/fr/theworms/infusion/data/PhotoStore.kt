@@ -39,6 +39,18 @@ class PhotoStore(private val context: Context) {
     }
 
     /**
+     * Fait entrer dans le dossier une image déjà réduite (reprise d'une sauvegarde), et supprime l'original au passage :
+     * la reprise ne prend pas deux fois sa place. Lève une IOException si elle ne s'écrit pas (fichier partiel supprimé).
+     */
+    suspend fun adopt(image: File): String = withContext(Dispatchers.IO) {
+        dir.mkdirs()
+        val out = File(dir, "${UUID.randomUUID()}.webp")
+        try { image.copyTo(out) } catch (e: java.io.IOException) { out.delete(); throw e }
+        image.delete()
+        out.absolutePath
+    }
+
+    /**
      * Ménage : supprime du dossier les photos qu'aucun thé n'utilise et vieilles de plus de 7 jours. Une saisie
      * restaurée après que l'app a été tuée retrouve ainsi ses photos, même plusieurs heures plus tard.
      */

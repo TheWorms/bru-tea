@@ -35,6 +35,10 @@ interface TeaDao {
     @Insert
     suspend fun insert(tea: Tea): Long
 
+    /** Tous ou aucun (reprise d'une sauvegarde). */
+    @Insert
+    suspend fun insertAll(teas: List<Tea>)
+
     @Update
     suspend fun update(tea: Tea)
 
@@ -44,19 +48,20 @@ interface TeaDao {
     /**
      * Résultat de la synchronisation d'un thé : seuls ces deux champs, pour ne pas écraser une modification faite
      * pendant. « Synchronisé » seulement si le thé a encore les valeurs écrites (nom, température, eau, durée) :
-     * modifié pendant l'envoi, il reste à synchroniser ; retiré de la machine pendant, il n'est pas touché.
+     * modifié pendant l'envoi, il reste à synchroniser ; retiré de la machine pendant, il n'est pas touché. Sans position
+     * quand la machine est celle de démonstration.
      */
     @Query(
         "UPDATE teas SET machine_slot = :slot, synced = (:synced AND name = :name AND temperature = :temperature " +
             "AND water_ml = :waterMl AND steep_seconds = :steepSeconds) WHERE id = :id AND on_machine = 1",
     )
-    suspend fun setMachineSync(id: Long, synced: Boolean, slot: Int, name: String, temperature: Int, waterMl: Int, steepSeconds: Int)
+    suspend fun setMachineSync(id: Long, synced: Boolean, slot: Int?, name: String, temperature: Int, waterMl: Int, steepSeconds: Int)
 
-    /** Thés dont la photo vient (ou peut venir) de la base de thés : ceux que « Vérifier » regarde. */
     /** Autre machine associée : elle n'a reçu aucun des thés, tous sont « à synchroniser ». */
     @Query("UPDATE teas SET synced = 0 WHERE on_machine = 1")
     suspend fun forgetMachineSync()
 
+    /** Thés dont la photo vient (ou peut venir) de la base de thés : ceux que « Vérifier » regarde. */
     @Query("SELECT * FROM teas WHERE catalog_id IS NOT NULL AND photo_path IS NOT NULL AND photo_source IS NOT NULL")
     suspend fun withCatalogPhoto(): List<Tea>
 

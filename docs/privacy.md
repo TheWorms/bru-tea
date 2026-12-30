@@ -1,6 +1,6 @@
 # Infusion Privacy Policy
 
-_Effective 29 December 2026. [Version française](confidentialite.md)_
+_Effective 30 December 2026. [Version française](confidentialite.md)_
 
 Infusion is an independent, unofficial Android app published by TheWorms for the BRU Maker One tea machine. This policy
 covers every version of it, on Google Play (`fr.theworms.infusion`) and on GitHub.
@@ -21,9 +21,13 @@ TheWorms, and nothing is sold or shared.
 All of it sits in the app's private storage, protected by Android, and is not included in online phone backups. Android may
 copy it if you transfer your apps directly to a new phone.
 
+**Backup**: if you tap "Back up", the app writes a file where you choose, with your teas, your notes, their photos and your
+options, but not your machine's name, address or version. This file is not encrypted, and you decide where it goes: kept in an online
+storage, it follows that service's rules. The app sends it nowhere. Removing Infusion does not delete it.
+
 **Deleting it**: delete a tea in the app, or uninstall Infusion to erase everything. Teas already sent to the machine stay
-on it; manage them in the Machine tab before uninstalling. There is no other copy, so there is nothing to request from the
-publisher.
+on it; manage them in the Machine tab before uninstalling. Apart from your own backups, there is no other copy, so there is
+nothing to request from the publisher.
 
 ## Bluetooth
 
@@ -55,7 +59,7 @@ nothing about you: not your list, your notes or your photos. The exchanges are e
 - **Vibration**: signal a request from the machine or a brew that fails, adjustable in the Machine tab;
 - **Install updates**: GitHub version only.
 
-Your photos go through Android's own picker: the app only sees the one you choose.
+Your photos and your backups go through Android's own picker: the app only sees the file you choose.
 
 ## Children
 

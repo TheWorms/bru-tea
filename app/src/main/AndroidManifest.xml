@@ -37,6 +37,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -47,6 +48,18 @@
             android:name=".ble.BrewService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <!-- Widget de l'écran d'accueil (LauncherTiles). -->
+        <receiver
+            android:name=".launcher.TeaWidget"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tea_info" />
+        </receiver>
         <!-- Résultat des sessions d'installation des mises à jour (Updater.install). -->
         <receiver
             android:name=".update.UpdateInstallReceiver"

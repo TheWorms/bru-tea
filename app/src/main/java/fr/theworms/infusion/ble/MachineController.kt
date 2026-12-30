@@ -12,6 +12,7 @@ import fr.theworms.infusion.data.machineDisplayName
 import fr.theworms.infusion.data.Tea
 import fr.theworms.infusion.data.TeaDao
 import fr.theworms.infusion.domain.MachineLimits
+import fr.theworms.infusion.domain.catching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -418,8 +419,10 @@ class MachineController(
         if (foreground || sessionOpen()) scope.launch { if (!ensureConnected()) startReconnecting() }
     }
 
-    /** Bluetooth coupé : la liaison n'existe plus, sans attendre que trois relèves échouent. */
+    /** Bluetooth coupé : la liaison n'existe plus, sans attendre que trois relèves échouent. La démonstration s'en passe. */
     private fun bluetoothGone() {
+        // Sauf si une vraie machine est en train de s'associer depuis elle : cette attente-là s'arrête tout de suite.
+        if (_state.value.demo && (_pairingWith.value ?: DEMO_ADDRESS) == DEMO_ADDRESS) return
         val c = _state.value.connection
         if (c != MachineState.Connection.CONNECTED && c != MachineState.Connection.CONNECTING) return
         transport.disconnect()
@@ -476,7 +479,7 @@ class MachineController(
                 if (!foreground && !sessionOpen()) break
                 val address = _state.value.address
                 if (address.isBlank() || _state.value.connected || pairingLost || _pairingWith.value != null) break
-                if (!transport.hasPermissions() || !transport.isBluetoothOn()) continue
+                if (address != DEMO_ADDRESS && (!transport.hasPermissions() || !transport.isBluetoothOn())) continue
                 if (!transport.isBonded(address)) {
                     _state.update { it.copy(problem = text(R.string.problem_pairing_lost)) }
                     break
@@ -529,16 +532,63 @@ class MachineController(
         }
     }
 
+    /** « Essayer sans machine » : la machine de démonstration s'associe comme une vraie, sans Bluetooth ni autorisation. */
+    fun startDemo(before: suspend () -> Unit = {}) = startPairing(FoundMachine(DEMO_ADDRESS, "", 0, true), before)
+
+    /**
+     * Démonstration quittée : plus aucune machine associée, et rien n'est gardé d'elle (minuteur, dernier thé, thés
+     * « synchronisés »). Renvoie ce qui ne va pas (stockage plein : la démonstration reste), sinon null.
+     */
+    suspend fun leaveDemo(): UiText? {
+        if (!_state.value.demo) return null
+        reconnector?.cancel()
+        closeBrew()
+        return connectLock.withLock {
+            // Une vraie machine s'est associée pendant l'attente du verrou : il n'y a plus de démonstration à quitter.
+            if (!_state.value.demo) return@withLock null
+            // Les réglages d'abord : une reconnexion en attente du verrou y relit l'adresse (voir connectTo).
+            try {
+                settings.setMachine("", "")
+                settings.setMachineFirmware("")
+            } catch (e: java.io.IOException) {
+                android.util.Log.w("Infusion", "démonstration non quittée", e)
+                if (!_state.value.connected) startReconnecting()
+                return@withLock text(R.string.msg_error)
+            }
+            poller?.cancel()
+            transport.disconnect()
+            forgetDemo()
+            catching { teas.forgetMachineSync() }.onFailure { android.util.Log.w("Infusion", "thés encore marqués synchronisés", it) }
+            retainTimer(null)
+            _state.value = MachineState()
+            null
+        }
+    }
+
+    private suspend fun forgetDemo() {
+        transport.forget(DEMO_ADDRESS)
+        // Le « dernier thé » d'une démonstration n'a jamais été infusé.
+        try { settings.setLastBrew(0) } catch (e: java.io.IOException) { android.util.Log.w("Infusion", "dernier thé non effacé", e) }
+        standbyReads = 0
+        _timerGone.value = false
+        _timerMessage.value = null
+        _setupMessage.value = null
+    }
+
     /** Associe une machine trouvée par la recherche (la première fois, Android demande de confirmer). */
     suspend fun pair(found: FoundMachine): Boolean {
         val previous = _state.value.address
+        val fromDemo = previous == DEMO_ADDRESS && found.address != DEMO_ADDRESS
+        // Une infusion de démonstration n'est pas celle de la vraie machine : elle ne serait pas suivie avec elle.
+        if (fromDemo) closeBrew()
         val ok = connectTo(found.address, pairing = true, userInitiated = true)
         if (ok) {
             pairingLost = false
             if (previous.isNotBlank() && previous != found.address) {
                 teas.forgetMachineSync()
                 // Le minuteur retenu est celui de l'ancienne machine, qui le garde et le lancera seule.
-                if (scheduled.value?.let { clock() < it.startAt } == true) _timerMessage.value = text(R.string.timer_other_machine)
+                if (fromDemo) forgetDemo()
+                else if (scheduled.value?.let { clock() < it.startAt } == true) _timerMessage.value = text(R.string.timer_other_machine)
                 retainTimer(null)
             }
             settings.setMachine(found.address, (transport.link.value as? Link.Ready)?.name ?: found.name)
@@ -567,8 +617,13 @@ class MachineController(
         if (_state.value.connected && _state.value.address == address) return true
         // Une autre machine a été associée pendant l'attente : celle-ci n'est plus la bonne.
         if (!pairing && _state.value.address.isNotBlank() && _state.value.address != address) return false
-        if (!transport.hasPermissions()) { _state.update { it.copy(problem = text(R.string.problem_permission)) }; return false }
-        if (!transport.isBluetoothOn()) { _state.update { it.copy(problem = text(R.string.problem_bluetooth_off)) }; return false }
+        if (address == DEMO_ADDRESS) {
+            // Démonstration quittée pendant l'attente : elle ne revient pas toute seule.
+            if (!pairing && settings.settings.first().machineAddress != DEMO_ADDRESS) return false
+        } else {
+            if (!transport.hasPermissions()) { _state.update { it.copy(problem = text(R.string.problem_permission)) }; return false }
+            if (!transport.isBluetoothOn()) { _state.update { it.copy(problem = text(R.string.problem_bluetooth_off)) }; return false }
+        }
         // L'état relu sur une liaison précédente ne vaut plus pour celle-ci.
         _state.update { it.copy(connection = MachineState.Connection.CONNECTING, problem = null, status = null, subStatus = null) }
         // Relève de la liaison précédente (autre machine) arrêtée : elle écrirait sur la nouvelle avant l'abonnement
@@ -616,7 +671,7 @@ class MachineController(
             // le nom choisi dans l'app (comme l'app de BRU, qui garde le sien sur le téléphone).
             link?.name?.trim()?.takeIf { it.isNotEmpty() }?.let { settings.setMachineBleName(it) }
             val machineName = settings.settings.first().machineDisplayName
-            _state.update { it.copy(address = address, connection = MachineState.Connection.CONNECTED, firmware = fw ?: if (otherMachine) null else it.firmware, name = machineName, problem = null) }
+            _state.update { it.copy(address = address, connection = MachineState.Connection.CONNECTED, firmware = fw ?: if (otherMachine) null else it.firmware, setup = if (otherMachine) null else it.setup, name = machineName, problem = null) }
             startPolling()
             // Réglages (42) lus avec la mise à l'heure, et seulement avec elle : une reconnexion automatique (retour au
             // premier plan, reconnecteur, y compris pendant une infusion) ne les redemande pas, même restés sans réponse.
@@ -694,6 +749,9 @@ class MachineController(
         }
     }
 
+    /** Durée du décompte : celle du thé, ou celle, raccourcie, de la machine de démonstration. */
+    private fun sessionSteep(seconds: Int) = if (_state.value.demo) DEMO_STEEP_SECONDS else seconds
+
     /** Clôt une infusion acceptée à son échéance si la machine ne donne plus de nouvelles (liaison tenue ou non). */
     private fun startSessionWatch() {
         sessionWatch?.cancel()
@@ -735,7 +793,7 @@ class MachineController(
             return
         }
         if (status != MachineTexts.BREWING || sessionOpen() || !TimerPlan.isItsStart(t, now)) return
-        val session = BrewSession(t.name, t.temperature, t.waterMl, MachineLimits.roundSteep(t.steepSeconds), teaId = t.teaId, commandSent = true)
+        val session = BrewSession(t.name, t.temperature, t.waterMl, sessionSteep(MachineLimits.roundSteep(t.steepSeconds)), teaId = t.teaId, commandSent = true)
         _brew.value = BrewRules.onAccepted(session, minOf(now, maxOf(t.startAt, now - TimerPlan.FOLLOW_WINDOW_MS)), brewing = true)
         startSessionWatch()
         scope.launch { retainTimer(null) }
@@ -941,7 +999,7 @@ class MachineController(
         // seul coup, contre un « Arrêter » touché au même moment (il voit alors que la commande part et l'arrête).
         // Durée et eau réellement envoyées (un firmware ancien n'a que des pas de 50 ml : 125 ml partent en 150 ml).
         val sending = updateSession(id) { b ->
-            if (b.finished) b else b.copy(steepSeconds = MachineLimits.steepDurations[codes.time], waterMl = MakerOneProtocol.waterMl(codes.water), commandSent = true, sentAt = clock())
+            if (b.finished) b else b.copy(steepSeconds = sessionSteep(MachineLimits.steepDurations[codes.time]), waterMl = MakerOneProtocol.waterMl(codes.water), commandSent = true, sentAt = clock())
         }
         if (sending == null || sending.finished) return null
         val result = sendAndAwait(MakerOneProtocol.brew(codes, identity)) { it is Incoming.BrewResult || it is Incoming.PresetResult }
@@ -1091,7 +1149,8 @@ class MachineController(
             val problem = if (r == null) text(R.string.sync_no_answer) else MachineTexts.presetResult(r.code)
             // Mise à jour ciblée : une modification du thé faite pendant la synchronisation n'est pas écrasée, et un thé
             // modifié entre-temps reste « à synchroniser » (ce sont ses anciennes valeurs qui sont parties).
-            teas.setMachineSync(tea.id, synced = problem == null, slot = slot, name = tea.name, temperature = tea.temperature, waterMl = tea.waterMl, steepSeconds = tea.steepSeconds)
+            // Démonstration : la position n'est pas notée, un préréglage de la vraie machine passerait pour déjà connu.
+            teas.setMachineSync(tea.id, synced = problem == null, slot = if (st.demo) tea.machineSlot else slot, name = tea.name, temperature = tea.temperature, waterMl = tea.waterMl, steepSeconds = tea.steepSeconds)
             if (problem == null) { ok++; lastSlot = slot } else failures += text(R.string.sync_failure_item, tea.name, problem)
             delay(200)
         }

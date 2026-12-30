@@ -95,12 +95,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.theworms.infusion.AppContainer
 import fr.theworms.infusion.R
 import fr.theworms.infusion.ble.MachineState
+import fr.theworms.infusion.ble.demo
 import fr.theworms.infusion.ble.MachineTexts
 import fr.theworms.infusion.data.Tea
 import fr.theworms.infusion.ui.components.SectionTitle
@@ -159,9 +161,11 @@ fun HomeScreen(
     }
     // Le bloc machine et le titre à leur hauteur, les favoris dans ce qui reste (deux rangées d'au moins 150 dp). Si
     // l'écran est trop bas (paysage, grande police), toute la page défile au lieu d'écraser « Refaire » et les favoris.
+    // Grande police : le texte des favoris prend plus de place, la vignette garde la sienne et l'accueil défile.
+    val minRow = MIN_ROW * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         TopThenRest(
-            viewport = maxHeight - 18.dp, gap = 16.dp, minRest = MIN_ROW * 2 + 12.dp, stretch = favorites.isNotEmpty(),
+            viewport = maxHeight - 18.dp, gap = 16.dp, minRest = minRow * 2 + 12.dp, stretch = favorites.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 18.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -182,13 +186,14 @@ fun HomeScreen(
                             },
                         )
                     },
-                    hint = ConnectionTexts.homeHint(machine.connection, bluetoothOn, machine.problem)?.asString(),
+                    hint = if (machine.demo) stringResource(R.string.demo_note) else ConnectionTexts.homeHint(machine.connection, bluetoothOn, machine.problem)?.asString(),
                     connected = machine.connected, alert = alert, update = update, onUpdate = install,
                     lastTea = lastTea, onRepeat = { if (lastTea != null) confirmRepeat = true }, onManual = onManual,
                     look = look, family = family, brewing = brew != null || onMachine,
                     brew = brew, vis = vis, now = now, onOpenBrew = onOpenBrew, onMachine = onMachine,
                     timer = timer, timerGone = timerGone, machineTimer = machineTimer, clock = clock, timerMessage = timerMessage?.asString(),
                     onCancelTimer = { confirmCancel = true },
+                    onDemo = if (machine.connection == MachineState.Connection.NONE) ({ container.machine.startDemo() }) else null,
                 )
                 SectionTitle(stringResource(R.string.home_favorites, favorites.size))
             }
@@ -200,9 +205,9 @@ fun HomeScreen(
                     Text(stringResource(R.string.home_no_favorites), color = Infusion.colors.muted, style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
-                // Les deux rangées se partagent la hauteur donnée (jamais moins de 150 dp chacune).
+                // Les deux rangées se partagent la hauteur donnée (jamais moins de 150 dp chacune, plus en grande police).
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val rowHeight = ((maxHeight - 12.dp) / 2).coerceAtLeast(MIN_ROW)
+                    val rowHeight = ((maxHeight - 12.dp) / 2).coerceAtLeast(minRow)
                     FavoritesTwoRows(favorites, rowHeight, onOpen = { onOpenTea(it.id) })
                 }
             }
@@ -228,19 +233,22 @@ fun HomeScreen(
             containerColor = c.card, titleContentColor = c.ink, textContentColor = c.muted,
         )
     }
-    // « Refaire » demande confirmation, avec le nom du thé et ses réglages.
     val repeatTea = lastTea
-    if (confirmRepeat && repeatTea != null) {
-        val c = Infusion.colors
-        AlertDialog(
-            onDismissRequest = { confirmRepeat = false },
-            title = { Text(stringResource(R.string.home_repeat_confirm, repeatTea.name)) },
-            text = { Text(specLine(repeatTea.temperature, repeatTea.waterMl, repeatTea.steepSeconds)) },
-            confirmButton = { TextButton(onClick = { confirmRepeat = false; onRepeat(repeatTea) }) { Text(stringResource(R.string.action_validate), color = c.accentInk) } },
-            dismissButton = { TextButton(onClick = { confirmRepeat = false }) { Text(stringResource(R.string.action_cancel), color = c.ink) } },
-            containerColor = c.card, titleContentColor = c.ink, textContentColor = c.muted,
-        )
-    }
+    if (confirmRepeat && repeatTea != null) RepeatDialog(repeatTea, onConfirm = { confirmRepeat = false; onRepeat(repeatTea) }, onDismiss = { confirmRepeat = false })
+}
+
+/** « Refaire » demande confirmation, avec le nom du thé et ses réglages (accueil, raccourci de l'icône, widget). */
+@Composable
+internal fun RepeatDialog(tea: Tea, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val c = Infusion.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.home_repeat_confirm, tea.name)) },
+        text = { Text(specLine(tea.temperature, tea.waterMl, tea.steepSeconds)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.action_validate), color = c.accentInk) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel), color = c.ink) } },
+        containerColor = c.card, titleContentColor = c.ink, textContentColor = c.muted,
+    )
 }
 
 private val MIN_ROW = 150.dp
@@ -282,6 +290,8 @@ internal fun MachineBlock(
     brew: BrewSession? = null, vis: BrewVisual? = null, now: Long = 0L, onOpenBrew: () -> Unit = {}, onMachine: Boolean = false,
     /** Minuteur réglé (retenu par l'app), ou seulement vu sur la machine ; message d'une annulation. */
     timer: ScheduledBrew? = null, timerGone: Boolean = false, machineTimer: Boolean = false, clock: Long = 0L, timerMessage: String? = null, onCancelTimer: () -> Unit = {},
+    /** Aucune machine associée : « Essayer sans machine ». */
+    onDemo: (() -> Unit)? = null,
 ) {
     val c = Infusion.colors
     val alertColor = if (alert?.error == true) AlertError else AlertWarn
@@ -340,11 +350,20 @@ internal fun MachineBlock(
                 }
                 else -> {
                     HomeButtons(connected, lastTea, onRepeat, onManual)
+                    if (onDemo != null) DemoButton(onDemo)
                     // Minuteur annulé : le résultat reste un moment sous les boutons.
                     if (timerMessage != null) TimerNote(timerMessage, warn = false)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DemoButton(onClick: () -> Unit) {
+    val c = Infusion.colors
+    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(stringResource(R.string.demo_try), style = MaterialTheme.typography.titleMedium, color = c.onDeep)
     }
 }
 

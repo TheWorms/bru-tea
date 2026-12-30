@@ -554,4 +554,49 @@
     <string name="about_photo_item">%1$s : %2$s</string>
     <string name="about_licences_title">Logiciels et polices</string>
     <string name="about_licences">AndroidX, Jetpack Compose, Room, DataStore, OkHttp, Okio, Kotlin, kotlinx.coroutines et kotlinx.serialization : licence Apache 2.0. Polices Outfit et Manrope : licence SIL Open Font 1.1.</string>
+    <!-- Démonstration sans machine -->
+    <string name="demo_name">Démonstration</string>
+    <string name="demo_try">Essayer sans machine</string>
+    <string name="demo_try_detail">Pas de machine sous la main ? Une machine simulée te montre l’app : décompte, minuteur, demandes d’eau ou de tasse.</string>
+    <string name="demo_note">Machine simulée : rien n’est piloté, une infusion dure 20 secondes.</string>
+    <string name="demo_leave">Quitter la démonstration</string>
+    <!-- Sauvegarde -->
+    <string name="backup_title">Sauvegarde</string>
+    <string name="backup_detail">Tes thés avec leurs photos et tes options, dans un fichier à ranger où tu veux. Sans lui, désinstaller l’app efface tout.</string>
+    <string name="backup_restore_detail">Reprendre ajoute les thés du fichier à ta liste. Ceux qui y sont déjà ne changent pas.</string>
+    <string name="backup_save">Sauvegarder</string>
+    <string name="backup_restore">Reprendre</string>
+    <string name="backup_busy">Un instant…</string>
+    <string name="backup_save_failed">Sauvegarde impossible : le fichier ne s’écrit pas. Vérifie la place libre ou choisis un autre endroit.</string>
+    <string name="backup_read_failed">Reprise impossible : le fichier ne se lit pas. Rien n’a été ajouté.</string>
+    <string name="backup_not_one">Ce fichier n’est pas une sauvegarde d’Infusion, ou il est abîmé. Rien n’a été ajouté.</string>
+    <string name="backup_too_recent">Cette sauvegarde vient d’une version plus récente d’Infusion. Mets l’app à jour, puis recommence.</string>
+    <string name="backup_nothing">Aucun thé dans cette sauvegarde.</string>
+    <string name="backup_all_there">Tous les thés de cette sauvegarde sont déjà dans ta liste.</string>
+    <plurals name="backup_saved">
+        <item quantity="one">%d thé sauvegardé.</item>
+        <item quantity="other">%d thés sauvegardés.</item>
+    </plurals>
+    <plurals name="backup_added">
+        <item quantity="one">%d thé repris.</item>
+        <item quantity="other">%d thés repris.</item>
+    </plurals>
+    <plurals name="backup_already">
+        <item quantity="one">%d était déjà dans ta liste.</item>
+        <item quantity="other">%d étaient déjà dans ta liste.</item>
+    </plurals>
+    <!-- Widget et raccourcis de l’icône -->
+    <string name="widget_label">Dernier thé</string>
+    <string name="widget_description">Refaire le dernier thé, suivre le décompte et le minuteur.</string>
+    <string name="widget_last">Dernier thé</string>
+    <string name="widget_ready">Thé prêt</string>
+    <string name="widget_brewing">Infusion en cours</string>
+    <string name="widget_stopped">Infusion arrêtée</string>
+    <string name="widget_still_brewing">Infuse encore</string>
+    <string name="widget_stop_sent">Arrêt demandé</string>
+    <string name="widget_timer">Minuteur</string>
+    <string name="widget_timer_at">Départ à %1$s</string>
+    <string name="widget_empty">Ton dernier thé s’affichera ici</string>
+    <string name="shortcut_repeat">Refaire « %1$s »</string>
+    <string name="shortcut_manual">Infuser à la main</string>
 </resources>

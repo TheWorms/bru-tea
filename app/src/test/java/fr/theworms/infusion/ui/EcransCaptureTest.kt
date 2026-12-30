@@ -2,11 +2,18 @@ package fr.theworms.infusion.ui
 
 import fr.theworms.infusion.ble.ScheduledBrew
 import fr.theworms.infusion.ble.TimerPlan
+import fr.theworms.infusion.ble.demo
 import fr.theworms.infusion.ui.brew.TimerSheetContent
 import android.graphics.Bitmap
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -20,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.core.app.ApplicationProvider
 import fr.theworms.infusion.InfusionApp
 import fr.theworms.infusion.R
@@ -30,11 +38,14 @@ import fr.theworms.infusion.ble.MachineState
 import fr.theworms.infusion.data.AppSettings
 import fr.theworms.infusion.data.Tea
 import fr.theworms.infusion.domain.TeaType
+import fr.theworms.infusion.launcher.LauncherTiles
+import fr.theworms.infusion.launcher.WidgetFace
 import fr.theworms.infusion.text.text
 import fr.theworms.infusion.ui.brew.BrewOverlay
 import fr.theworms.infusion.ui.brew.ManualBrewScreen
 import fr.theworms.infusion.ui.home.HomeScreen
 import fr.theworms.infusion.ui.machine.MachineScreen
+import fr.theworms.infusion.ui.machine.PairScreen
 import fr.theworms.infusion.ui.teas.TeaEditScreen
 import fr.theworms.infusion.ui.teas.TeaPageScreen
 import fr.theworms.infusion.ui.teas.TeasScreen
@@ -107,6 +118,34 @@ class EcransCaptureTest {
             HomeScreen(container, lastTeaId = ids[2], onManual = {}, onManageFavorites = {}, onOpenTea = {}, onRepeat = {})
         }
         runBlocking { container.settings.setScheduledBrew(null) }
+        // Widget (0.1.27) : chaque cas sur un fond de lanceur, à la largeur de quatre cases.
+        shot("$lang-widget") { Widgets() }
+        // Démonstration (0.1.27) : association, puis accueil et onglet Machine une fois dedans.
+        shot("$lang-associer") { PairScreen(container, permissionTick = 0, onRequestPermissions = {}, onDone = {}) }
+        container.machine.startDemo()
+        compose.waitUntil(10_000) { Thread.sleep(20); container.machine.state.value.run { demo && connected } }
+        shot("$lang-demo-accueil", "Sencha") { InfusionAppUi(container, settings) }
+        shot("$lang-demo-machine") { MachineScreen(container, settings, onPair = {}, onRequestPermissions = {}) }
+        runBlocking { container.machine.leaveDemo() }
+    }
+
+    @Composable
+    private fun Widgets() {
+        val now = System.currentTimeMillis()
+        val faces = listOf(
+            WidgetFace.Repeat("Sencha", 80, 250, 90, metric = true),
+            WidgetFace.Repeat("Verveine citronnée du jardin", 100, 300, 360, metric = true),
+            WidgetFace.Brewing("Sencha", BrewPhase.STEEPING, System.currentTimeMillis() + 61_000, null),
+            WidgetFace.Brewing("Sencha", BrewPhase.FILLING, 0L, text(R.string.alert_water_title)),
+            WidgetFace.Timer("Earl Grey", 7, 0),
+            WidgetFace.Over("Sencha", R.string.widget_ready),
+            WidgetFace.Empty,
+        )
+        Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF5B7A8C)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            faces.forEach { f ->
+                AndroidView({ c -> FrameLayout(c).also { it.addView(LauncherTiles.views(c, f).apply(c, it)) } }, Modifier.fillMaxWidth().height(82.dp))
+            }
+        }
     }
 
     private fun steepingSession(teaId: Long): BrewSession {
